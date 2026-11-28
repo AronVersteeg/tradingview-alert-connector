@@ -10,6 +10,7 @@ use these explicit sources:
 | INJ-USD | INJUSDT | Spot |
 | SOL-USD | SOLUSDT | Spot |
 | WLD-USD | WLDUSDT | Spot |
+| IMX-USD | IMXUSDT | Spot |
 | ZEC-USD | ZECUSDT | Spot |
 | PAXG-USD (GOLD) | XAUUSDT | Futures |
 | XAG-USD (SILVER) | XAGUSDT | Futures |

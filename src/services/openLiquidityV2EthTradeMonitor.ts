@@ -38,6 +38,7 @@ import {
   coinGlassEthWhaleCollector,
   coinGlassInjWhaleCollector,
   coinGlassWldWhaleCollector,
+  coinGlassImxWhaleCollector,
   coinGlassSolWhaleCollector,
   coinGlassZecWhaleCollector
 } from './coinGlassEthWhaleCollector';
@@ -97,6 +98,7 @@ import {
   openLiquidityV2GoldCollector,
   openLiquidityV2InjCollector,
   openLiquidityV2WldCollector,
+  openLiquidityV2ImxCollector,
   openLiquidityV2SolCollector,
   openLiquidityV2SilverCollector,
   openLiquidityV2ZecCollector
@@ -124,7 +126,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'GOLD' | 'SILVER';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;
@@ -224,6 +226,26 @@ const WLD_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_WLD_MAX_DISTANCE_USD',
   coinGlassMaxDistanceUsd: 0.025,
   coinGlass: coinGlassWldWhaleCollector
+};
+
+const IMX_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
+  market: 'IMX-USD',
+  symbol: 'IMXUSDT',
+  asset: 'IMX',
+  priceStep: 0.002,
+  tradeCapable: true,
+  refreshLatestClosedHour: true,
+  enabledEnv: 'OPEN_LIQUIDITY_V2_IMX_INTRUSION_MONITOR_ENABLED',
+  autoTradeEnv: 'OPEN_LIQUIDITY_V2_IMX_AUTO_TRADE_ENABLED',
+  inheritDecentraderAutoTrade: false,
+  stateFileEnv: 'OPEN_LIQUIDITY_V2_IMX_TRADE_STATE_FILE',
+  stateFileName: 'open-liquidity-v2-imx-trade-state.json',
+  strategyPrefix: 'open_liquidity_v2_imx',
+  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_IMX_TP1_EDGE_FRONT_RUN_USD',
+  coinGlassMinUsdEnv: 'COINGLASS_WHALE_IMX_LEVEL_MIN_USD',
+  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_IMX_MAX_DISTANCE_USD',
+  coinGlassMaxDistanceUsd: 0.01,
+  coinGlass: coinGlassImxWhaleCollector
 };
 
 const SOL_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
@@ -3208,6 +3230,10 @@ export const openLiquidityV2InjTradeMonitor = new OpenLiquidityV2EthTradeMonitor
 export const openLiquidityV2WldTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
   openLiquidityV2WldCollector,
   WLD_MONITOR_CONFIG
+);
+export const openLiquidityV2ImxTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
+  openLiquidityV2ImxCollector,
+  IMX_MONITOR_CONFIG
 );
 
 export const openLiquidityV2SolTradeMonitor = new OpenLiquidityV2EthTradeMonitor(

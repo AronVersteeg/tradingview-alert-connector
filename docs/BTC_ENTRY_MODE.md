@@ -32,7 +32,7 @@ P&L of that exact dYdX position. An open, unverified, profitable or breakeven
 parent cannot arm Plus. Late verification never submits an expired signal or
 promotes a subsequent candle over a known earlier eligible candle. Paper replays and pre-deployment trades without a
 tracked identity never arm it. These lists also work on the other existing
-Public V2 spot pair selectors (`ETH`, `SOL`, `ZEC`, `INJ`, `WLD`).
+Public V2 spot pair selectors (`ETH`, `SOL`, `ZEC`, `INJ`, `WLD`, `IMX`).
 
 `purple` no longer selects Green. Select `green` explicitly for that strategy.
 Status normalizes both `purple` and the old `purple-trail` value to `mode=purple`.

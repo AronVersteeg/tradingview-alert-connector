@@ -9,7 +9,8 @@
     INJUSDT: 'binance-spot-inj-liquidation-cohorts-v2.1',
     SOLUSDT: 'binance-spot-sol-liquidation-cohorts-v2.1',
     ZECUSDT: 'binance-spot-zec-liquidation-cohorts-v2.1',
-    WLDUSDT: 'binance-spot-wld-liquidation-cohorts-v2.1'
+    WLDUSDT: 'binance-spot-wld-liquidation-cohorts-v2.1',
+    IMXUSDT: 'binance-spot-imx-liquidation-cohorts-v2.1'
   });
 
   function readReplay(payload, kind = 'purple', symbol = 'BTCUSDT') {

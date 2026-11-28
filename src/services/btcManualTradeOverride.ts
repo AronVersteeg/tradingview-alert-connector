@@ -105,8 +105,9 @@ export function btcManualTriggerTimestampNl(signalCandleStartedAt: string): stri
 
 export type ManualTradeOverrideConfig = {
   market: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'GOLD' | 'SILVER';
   symbol: string;
+  spot?: true;
   stateFileEnv: string;
   stateFileName: string;
 };
@@ -119,13 +120,14 @@ const MANUAL_OVERRIDE_CONFIGS: ManualTradeOverrideConfig[] = [
   { market: 'SOL-USD', asset: 'SOL', symbol: 'SOLUSDT', stateFileEnv: 'SOL_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'sol-manual-trade-override.json' },
   { market: 'ZEC-USD', asset: 'ZEC', symbol: 'ZECUSDT', stateFileEnv: 'ZEC_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'zec-manual-trade-override.json' },
   { market: 'PAXG-USD', asset: 'GOLD', symbol: 'XAUUSDT', stateFileEnv: 'GOLD_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'gold-manual-trade-override.json' },
-  { market: 'XAG-USD', asset: 'SILVER', symbol: 'XAGUSDT', stateFileEnv: 'SILVER_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'silver-manual-trade-override.json' }
+  { market: 'XAG-USD', asset: 'SILVER', symbol: 'XAGUSDT', stateFileEnv: 'SILVER_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'silver-manual-trade-override.json' },
+  { market: 'IMX-USD', asset: 'IMX', symbol: 'IMXUSDT', spot: true, stateFileEnv: 'IMX_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'imx-manual-trade-override.json' }
 ];
 
 const BTC_MANUAL_OVERRIDE_CONFIG = MANUAL_OVERRIDE_CONFIGS[0];
 
 function candleUrl(config: ManualTradeOverrideConfig): string {
-  return config.market === 'BTC-USD' ? BINANCE_SPOT_KLINES_URL : BINANCE_FUTURES_KLINES_URL;
+  return config.spot || config.market === 'BTC-USD' ? BINANCE_SPOT_KLINES_URL : BINANCE_FUTURES_KLINES_URL;
 }
 
 function normalizedMarket(value: unknown): string {
@@ -438,7 +440,7 @@ async function fetchHourlyCandles(
   config = BTC_MANUAL_OVERRIDE_CONFIG,
   nowMs = Date.now()
 ): Promise<BtcManualHourlyCandle[]> {
-  const streamed = config.market === 'BTC-USD' ? undefined : binanceHourlyCloseFeed.latest(config.symbol, nowMs);
+  const streamed = candleUrl(config) === BINANCE_SPOT_KLINES_URL ? undefined : binanceHourlyCloseFeed.latest(config.symbol, nowMs);
   if (streamed) return [streamed];
   const response = await binanceGet<unknown[]>(candleUrl(config), {
     params: { symbol: config.symbol, interval: '1h', limit: 12 },
@@ -512,7 +514,7 @@ export class BtcManualTradeOverrideMonitor {
     console.log(`${this.config.asset} manual entry/TP override monitor scheduled:`, {
       enabled: btcManualTradeOverrideEnabled(),
       initialDelayMs,
-      source: `Binance ${this.config.market === 'BTC-USD' ? 'Spot' : 'Futures'} ${this.config.symbol} 1H closed candles`,
+      source: `Binance ${candleUrl(this.config) === BINANCE_SPOT_KLINES_URL ? 'Spot' : 'Futures'} ${this.config.symbol} 1H closed candles`,
       stateFile: stateFile(this.config)
     });
   }
@@ -530,7 +532,7 @@ export class BtcManualTradeOverrideMonitor {
       symbol: this.config.symbol,
       ...(spotEntryModeStatus(this.config.market) ? { entryMode: spotEntryModeStatus(this.config.market),
         entriesPaused: !spotManualEntryEnabled(this.config.market),
-        candleSource: `Binance ${this.config.market === 'BTC-USD' ? 'Spot' : 'Futures'} ${this.config.symbol} 1H` } : {}),
+        candleSource: `Binance ${candleUrl(this.config) === BINANCE_SPOT_KLINES_URL ? 'Spot' : 'Futures'} ${this.config.symbol} 1H` } : {}),
       initialStop: { mode: 'signal-body-quarter', bodyFraction: DYDX_BODY_STOP_FRACTION,
         candleSource: 'dydx-1h', sameSignalHour: true, bufferPct: 0,
         sizingSource: 'dydx-fractal', trailingSource: 'dydx-fractal', tightenOnly: true },

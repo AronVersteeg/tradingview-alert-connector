@@ -103,6 +103,8 @@ ETH, INJ, SOL and ZEC have independent `ETH_ENTRY_MODE`, `INJ_ENTRY_MODE`, `SOL_
 
 WLD uses the same selectors via `WLD_ENTRY_MODE` and defaults to `off`. Its `/decentrader/map?source=open-v2-wld` tab uses Binance Spot `WLDUSDT` and a $0.005 gap grid; execution and replay use dYdX `WLD-USD`. Live entries also require `OPEN_LIQUIDITY_V2_WLD_AUTO_TRADE_ENABLED=true`.
 
+IMX is available at `/decentrader/map?source=open-v2-imx`, with Binance Spot `IMXUSDT` (including manual triggers), a $0.002 gap grid, and dYdX `IMX-USD` execution and replay. `IMX_ENTRY_MODE` defaults to `off` and accepts a single mode or an ordered comma-separated list such as `green,atr-purple`. New live orders also require `OPEN_LIQUIDITY_V2_IMX_AUTO_TRADE_ENABLED=true`. The shipped retest archive starts at 2025-11-21 12:00 UTC to avoid older gaps in verified dYdX hours.
+
 When auto-trading is enabled, TP prices come from the latest qualifying liquidity-map zones. TP1 front-runs the opposite gap edge; TP2+ is selected from active Decentrader histogram clusters by historical liquidity peak strength, overlap across leverage bands, 10x participation, freshness, and CoinGlass orderbook confluence before the final levels are ordered along the trade path. The selector does not use fixed max-distance staging for TP1/TP2/TP3; it applies a minimum spacing between selected analytical zones so nearby ladder noise does not crowd out stronger historical/CG levels. While a BTC position opened by this monitor is active, every monitor poll can replace only the dYdX take-profit ladder when the map changes. Unknown/manual positions, position size, direction, and stop orders are not changed by this TP-only sync.
 
 ```text
@@ -169,6 +171,7 @@ OPEN_LIQUIDITY_V2_ETH_ENABLED=true
 OPEN_LIQUIDITY_V2_INJ_ENABLED=true
 OPEN_LIQUIDITY_V2_SOL_ENABLED=true
 OPEN_LIQUIDITY_V2_WLD_ENABLED=true
+OPEN_LIQUIDITY_V2_IMX_ENABLED=true
 OPEN_LIQUIDITY_V2_ZEC_ENABLED=true
 OPEN_LIQUIDITY_V2_GOLD_ENABLED=true
 OPEN_LIQUIDITY_V2_SILVER_ENABLED=true
@@ -178,6 +181,7 @@ OPEN_LIQUIDITY_V2_ETH_HISTORY_DIR=/app/data/open-liquidity-v2-eth
 OPEN_LIQUIDITY_V2_INJ_HISTORY_DIR=/app/data/open-liquidity-v2-inj
 OPEN_LIQUIDITY_V2_SOL_HISTORY_DIR=/app/data/open-liquidity-v2-sol
 OPEN_LIQUIDITY_V2_WLD_HISTORY_DIR=/app/data/open-liquidity-v2-wld
+OPEN_LIQUIDITY_V2_IMX_HISTORY_DIR=/app/data/open-liquidity-v2-imx
 OPEN_LIQUIDITY_V2_ZEC_HISTORY_DIR=/app/data/open-liquidity-v2-zec
 OPEN_LIQUIDITY_V2_GOLD_HISTORY_DIR=/app/data/open-liquidity-v2-gold
 OPEN_LIQUIDITY_V2_SILVER_HISTORY_DIR=/app/data/open-liquidity-v2-silver

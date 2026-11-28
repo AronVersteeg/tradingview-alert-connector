@@ -22,6 +22,7 @@ import {
   coinGlassEthWhaleCollector,
   coinGlassInjWhaleCollector,
   coinGlassWldWhaleCollector,
+  coinGlassImxWhaleCollector,
   coinGlassSolWhaleCollector,
   coinGlassZecWhaleCollector
 } from '../services/coinGlassEthWhaleCollector';
@@ -31,6 +32,7 @@ import {
   openLiquidityV2GoldCollector,
   openLiquidityV2InjCollector,
   openLiquidityV2WldCollector,
+  openLiquidityV2ImxCollector,
   openLiquidityV2SolCollector,
   openLiquidityV2SilverCollector,
   openLiquidityV2ZecCollector
@@ -41,6 +43,7 @@ import {
   openLiquidityV2GoldIntrusionMonitor,
   openLiquidityV2InjTradeMonitor,
   openLiquidityV2WldTradeMonitor,
+  openLiquidityV2ImxTradeMonitor,
   openLiquidityV2SolTradeMonitor,
   openLiquidityV2SilverIntrusionMonitor,
   openLiquidityV2ZecTradeMonitor
@@ -186,6 +189,15 @@ function configureDecentraderTradeExecutor() {
     syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
     syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
   });
+  openLiquidityV2ImxTradeMonitor.configureTradeExecutor({
+    supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
+    getClosedPositionResult: (market, direction, identity) => client.getClosedPositionResult(market, direction, identity),
+    getAccountSnapshot: (markets: string[]) => client.getAccountSnapshot(markets),
+    getStatefulOrderCapacity: (market: string) => client.getStatefulOrderCapacity(market),
+    placeOrder: (alert: any, execution?: any) => client.placeOrder(alert, execution),
+    syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
+    syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
+  });
   openLiquidityV2SolTradeMonitor.configureTradeExecutor({
     supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
     getClosedPositionResult: (market, direction, identity) => client.getClosedPositionResult(market, direction, identity),
@@ -222,6 +234,7 @@ function configureDecentraderTradeExecutor() {
   shadowFractalMonitor.configureEntryHandler('ETH-USD', openLiquidityV2EthTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('INJ-USD', openLiquidityV2InjTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('WLD-USD', openLiquidityV2WldTradeMonitor);
+  shadowFractalMonitor.configureEntryHandler('IMX-USD', openLiquidityV2ImxTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('SOL-USD', openLiquidityV2SolTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('ZEC-USD', openLiquidityV2ZecTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('PAXG-USD', openLiquidityV2GoldIntrusionMonitor);
@@ -230,6 +243,7 @@ function configureDecentraderTradeExecutor() {
   manualTradeOverrideMonitorForMarket('ETH-USD')?.configureEntryHandler(openLiquidityV2EthTradeMonitor);
   manualTradeOverrideMonitorForMarket('INJ-USD')?.configureEntryHandler(openLiquidityV2InjTradeMonitor);
   manualTradeOverrideMonitorForMarket('WLD-USD')?.configureEntryHandler(openLiquidityV2WldTradeMonitor);
+  manualTradeOverrideMonitorForMarket('IMX-USD')?.configureEntryHandler(openLiquidityV2ImxTradeMonitor);
   manualTradeOverrideMonitorForMarket('SOL-USD')?.configureEntryHandler(openLiquidityV2SolTradeMonitor);
   manualTradeOverrideMonitorForMarket('ZEC-USD')?.configureEntryHandler(openLiquidityV2ZecTradeMonitor);
   manualTradeOverrideMonitorForMarket('PAXG-USD')?.configureEntryHandler(openLiquidityV2GoldIntrusionMonitor);
@@ -278,6 +292,7 @@ initializeExchanges()
     openLiquidityV2SilverCollector.start(195_000);
     openLiquidityV2ZecCollector.start(285_000);
     openLiquidityV2WldCollector.start(420_000);
+    openLiquidityV2ImxCollector.start(510_000);
     coinGlassEthWhaleCollector.configureObservationProvider(async () => {
       const payload = await openLiquidityV2EthCollector.getPayload();
       const frame = payload.frames?.[payload.frames.length - 1];
@@ -324,6 +339,12 @@ initializeExchanges()
       return { frameTimestamp: frame?.t, currentPrice: Number(frame?.price), gap: payload.gaps?.[payload.gaps.length - 1] };
     });
     coinGlassWldWhaleCollector.start(450_000);
+    coinGlassImxWhaleCollector.configureObservationProvider(async () => {
+      const payload = await openLiquidityV2ImxCollector.getPayload();
+      const frame = payload.frames?.[payload.frames.length - 1];
+      return { frameTimestamp: frame?.t, currentPrice: Number(frame?.price), gap: payload.gaps?.[payload.gaps.length - 1] };
+    });
+    coinGlassImxWhaleCollector.start(540_000);
     openLiquidityV2BtcIntrusionMonitor.start(15_000);
     openLiquidityV2EthTradeMonitor.start(75_000);
     openLiquidityV2InjTradeMonitor.start(105_000);
@@ -332,6 +353,7 @@ initializeExchanges()
     openLiquidityV2SolTradeMonitor.start(255_000);
     openLiquidityV2ZecTradeMonitor.start(345_000);
     openLiquidityV2WldTradeMonitor.start(465_000);
+    openLiquidityV2ImxTradeMonitor.start(555_000);
     binanceHourlyCloseFeed.start();
     [...manualTradeOverrideMonitors.values()].forEach((monitor, index) => monitor.start(30_000 + index * 5_000));
     shadowFractalMonitor.start(390_000);
@@ -637,7 +659,7 @@ router.get('/research/binance-daily-fractals', async (req, res) => {
     if (!isDailyFractalMarket(market)) {
       return res.status(400).send({
         ok: false,
-        error: 'Daily fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, PAXG-USD and XAG-USD.'
+        error: 'Daily fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, PAXG-USD and XAG-USD.'
       });
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -663,7 +685,7 @@ router.get('/research/binance-weekly-fractals', async (req, res) => {
     if (!isDailyFractalMarket(market)) {
       return res.status(400).send({
         ok: false,
-        error: 'Weekly fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, PAXG-USD and XAG-USD.'
+        error: 'Weekly fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, PAXG-USD and XAG-USD.'
       });
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -761,6 +783,7 @@ function openLiquidityV2CollectorForMarket(market: string) {
   if (market === 'ETH-USD') return openLiquidityV2EthCollector;
   if (market === 'INJ-USD') return openLiquidityV2InjCollector;
   if (market === 'WLD-USD') return openLiquidityV2WldCollector;
+  if (market === 'IMX-USD') return openLiquidityV2ImxCollector;
   if (market === 'SOL-USD') return openLiquidityV2SolCollector;
   if (market === 'ZEC-USD') return openLiquidityV2ZecCollector;
   if (market === 'PAXG-USD') return openLiquidityV2GoldCollector;
@@ -773,6 +796,7 @@ function openLiquidityV2MonitorForMarket(market: string) {
   if (market === 'ETH-USD') return openLiquidityV2EthTradeMonitor;
   if (market === 'INJ-USD') return openLiquidityV2InjTradeMonitor;
   if (market === 'WLD-USD') return openLiquidityV2WldTradeMonitor;
+  if (market === 'IMX-USD') return openLiquidityV2ImxTradeMonitor;
   if (market === 'SOL-USD') return openLiquidityV2SolTradeMonitor;
   if (market === 'ZEC-USD') return openLiquidityV2ZecTradeMonitor;
   if (market === 'PAXG-USD') return openLiquidityV2GoldIntrusionMonitor;
@@ -784,6 +808,7 @@ function openLiquidityV2CoinGlassForMarket(market: string) {
   if (market === 'ETH-USD') return coinGlassEthWhaleCollector;
   if (market === 'INJ-USD') return coinGlassInjWhaleCollector;
   if (market === 'WLD-USD') return coinGlassWldWhaleCollector;
+  if (market === 'IMX-USD') return coinGlassImxWhaleCollector;
   if (market === 'SOL-USD') return coinGlassSolWhaleCollector;
   if (market === 'ZEC-USD') return coinGlassZecWhaleCollector;
   return undefined;
@@ -815,7 +840,7 @@ router.get('/open-liquidity/v2/status', async (req, res) => {
   if (!collector) {
     return res.status(400).send({
       ok: false,
-      error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, PAXG-USD and XAG-USD.'
+      error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, PAXG-USD and XAG-USD.'
     });
   }
   const monitor = openLiquidityV2MonitorForMarket(market);
@@ -844,7 +869,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
     if (!collector) {
       return res.status(400).send({
         ok: false,
-        error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, PAXG-USD and XAG-USD.'
+        error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, PAXG-USD and XAG-USD.'
       });
     }
     const payload = await collector.getPayload();
@@ -902,7 +927,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
           : coinGlassWhaleLevels.minUsd,
         maxDistanceUsd: Number.isFinite(configuredMaxDistanceUsd) && configuredMaxDistanceUsd > 0
           ? configuredMaxDistanceUsd
-          : market === 'ETH-USD' ? 15 : market === 'INJ-USD' ? 0.05 : market === 'SOL-USD' ? 1 : market === 'ZEC-USD' ? 5 : market === 'WLD-USD' ? 0.025 : market === 'XAG-USD' ? 0.5 : 200,
+          : market === 'ETH-USD' ? 15 : market === 'INJ-USD' ? 0.05 : market === 'SOL-USD' ? 1 : market === 'ZEC-USD' ? 5 : market === 'WLD-USD' ? 0.025 : market === 'IMX-USD' ? 0.01 : market === 'XAG-USD' ? 0.5 : 200,
         longDurationHours: Number.isFinite(configuredLongDurationHours) && configuredLongDurationHours > 0
           ? configuredLongDurationHours
           : 14 * 24

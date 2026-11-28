@@ -1,12 +1,13 @@
 # Per-Pair Entry Modes
 
-BTC, ETH, INJ, SOL, WLD and ZEC each have an independent selector:
+BTC, ETH, IMX, INJ, SOL, WLD and ZEC each have an independent selector:
 
 | Pair | Environment variable |
 | --- | --- |
 | BTC | `BTC_ENTRY_MODE` |
 | ETH | `ETH_ENTRY_MODE` |
 | INJ | `INJ_ENTRY_MODE` |
+| IMX | `IMX_ENTRY_MODE` |
 | SOL | `SOL_ENTRY_MODE` |
 | WLD | `WLD_ENTRY_MODE` |
 | ZEC | `ZEC_ENTRY_MODE` |
@@ -17,6 +18,7 @@ BTC, ETH, INJ, SOL, WLD and ZEC each have an independent selector:
 | `green` | Spot intrusion + fresh gap-box close break on the same closed 1H candle, in the direction of the most recent Purple on an earlier candle. |
 | `atr` | Green plus a same-hour dYdX body in the trade direction at least 2x the native Binance Spot ATR. ATR is the simple mean of the prior 14 hourly true ranges, excluding the break hour. Missing input never falls back to Green. |
 | `atr-purple` | Purple plus the same 2x ATR filter. A qualifying Green or a qualifying ATR candle without a confirmed same-hour Daily break is not enough. |
+| `atr-purple-plus` | First regular Purple in the same direction after the latest tracked ATR Purple trade is confirmed closed at a loss. Requires `atr-purple` in the same selector. |
 | `manual` | Existing manual entry plans only. Plans may still be edited or armed in other modes, but do not trigger there. |
 | `off` | No new automatic or manual entries for this pair. Existing positions keep their protection. |
 
@@ -31,7 +33,8 @@ SOL_ENTRY_MODE=green
 ZEC_ENTRY_MODE=green
 ```
 
-Set any one value to `purple`, `atr`, `atr-purple`, `manual` or `off` without changing the other pairs.
+Automatic modes can be combined with commas, for example `IMX_ENTRY_MODE=green,atr-purple`.
+The first matching mode wins and no position is duplicated. `manual` and `off` must stand alone.
 Use Save and deploy in Render; these are process environment settings, not a
 dashboard toggle. This code change does not write production environment values.
 
@@ -44,12 +47,12 @@ routing keeps its pre-selector behavior while the new selector is absent.
 An explicit selector overrides that old entry boolean and excludes legacy
 Delay/Shadow entries, including in Manual and Off. BTC retains its existing
 default of Manual when its selector is absent.
-INJ and WLD default to `off` with no legacy entry fallback; this preserves
+IMX, INJ and WLD default to `off` with no legacy entry fallback; this preserves
 monitoring and protection of existing positions. To make new entries eligible,
 explicitly select a mode and enable the pair's auto-trade switch.
 
 The existing `OPEN_LIQUIDITY_V2_<PAIR>_AUTO_TRADE_ENABLED` remains the execution
-kill switch for ETH/INJ/SOL/WLD/ZEC. Selecting Purple, Green, ATR, ATR Purple or Manual never overrides
+kill switch for ETH/IMX/INJ/SOL/WLD/ZEC. Selecting a mode never overrides
 an explicit false auto-trade value. BTC retains
 `DECENTRADER_AUTO_TRADE_ENABLED` as its execution master. Automatic entry monitors
 and protective SL/trailing settings must also remain enabled; Manual retains
@@ -65,9 +68,10 @@ or whether a trade filled. With no verified earlier Purple direction, Green and
 ATR do not signal; an unverified history gap is not bridged. The Purple, ATR Purple
 and Yellow rules, existing positions and all stop management are unchanged.
 
-`ATR Purple +` is a retest and overlay only, not an entry mode. Only the
-most recent executed ATR Purple trade can qualify the first subsequent ordinary
-Purple in the same direction, once its loss is known at the exit candle close.
+ATR Purple+ is available in the retest, overlay, and combined live selector.
+Only the most recent executed ATR Purple trade can qualify a subsequent ordinary
+Purple in the same direction. Live verification uses realized dYdX position P&L;
+the retest uses the simulated loss known at the exit candle close.
 A new ATR Purple trade supersedes the previous trade even if it is still open
 or goes on to win. ATR-qualified signals that were not executed neither qualify
 as follow-ups nor consume the pending follow-up. The retest uses the existing
@@ -87,8 +91,8 @@ The internal automatic Purple setup id remains `purple-green-trail` for all
 pairs; this is not an extra user-facing selector value.
 
 Manual retains its existing planner/source, quarter-body initial SL, TP ladder
-and normal dYdX fractal management. BTC manual triggers remain Binance Spot;
-the existing non-BTC manual triggers remain Binance Futures. The selector does
+and normal dYdX fractal management. BTC and IMX manual triggers use Binance Spot;
+the other manual triggers remain Binance Futures. The selector does
 not convert their strategy, source or stop policy into the automatic model.
 
 ## Ownership, Restart And Mail
