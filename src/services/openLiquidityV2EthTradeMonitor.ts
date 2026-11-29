@@ -39,6 +39,8 @@ import {
   coinGlassInjWhaleCollector,
   coinGlassWldWhaleCollector,
   coinGlassImxWhaleCollector,
+  coinGlassCrvWhaleCollector,
+  coinGlassArbWhaleCollector,
   coinGlassSolWhaleCollector,
   coinGlassZecWhaleCollector
 } from './coinGlassEthWhaleCollector';
@@ -99,6 +101,8 @@ import {
   openLiquidityV2InjCollector,
   openLiquidityV2WldCollector,
   openLiquidityV2ImxCollector,
+  openLiquidityV2CrvCollector,
+  openLiquidityV2ArbCollector,
   openLiquidityV2SolCollector,
   openLiquidityV2SilverCollector,
   openLiquidityV2ZecCollector
@@ -126,7 +130,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'GOLD' | 'SILVER';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;
@@ -246,6 +250,44 @@ const IMX_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_IMX_MAX_DISTANCE_USD',
   coinGlassMaxDistanceUsd: 0.01,
   coinGlass: coinGlassImxWhaleCollector
+};
+const CRV_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
+  market: 'CRV-USD',
+  symbol: 'CRVUSDT',
+  asset: 'CRV',
+  priceStep: 0.001,
+  tradeCapable: true,
+  refreshLatestClosedHour: true,
+  enabledEnv: 'OPEN_LIQUIDITY_V2_CRV_INTRUSION_MONITOR_ENABLED',
+  autoTradeEnv: 'OPEN_LIQUIDITY_V2_CRV_AUTO_TRADE_ENABLED',
+  inheritDecentraderAutoTrade: false,
+  stateFileEnv: 'OPEN_LIQUIDITY_V2_CRV_TRADE_STATE_FILE',
+  stateFileName: 'open-liquidity-v2-crv-trade-state.json',
+  strategyPrefix: 'open_liquidity_v2_crv',
+  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_CRV_TP1_EDGE_FRONT_RUN_USD',
+  coinGlassMinUsdEnv: 'COINGLASS_WHALE_CRV_LEVEL_MIN_USD',
+  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_CRV_MAX_DISTANCE_USD',
+  coinGlassMaxDistanceUsd: 0.005,
+  coinGlass: coinGlassCrvWhaleCollector
+};
+const ARB_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
+  market: 'ARB-USD',
+  symbol: 'ARBUSDT',
+  asset: 'ARB',
+  priceStep: 0.002,
+  tradeCapable: true,
+  refreshLatestClosedHour: true,
+  enabledEnv: 'OPEN_LIQUIDITY_V2_ARB_INTRUSION_MONITOR_ENABLED',
+  autoTradeEnv: 'OPEN_LIQUIDITY_V2_ARB_AUTO_TRADE_ENABLED',
+  inheritDecentraderAutoTrade: false,
+  stateFileEnv: 'OPEN_LIQUIDITY_V2_ARB_TRADE_STATE_FILE',
+  stateFileName: 'open-liquidity-v2-arb-trade-state.json',
+  strategyPrefix: 'open_liquidity_v2_arb',
+  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_ARB_TP1_EDGE_FRONT_RUN_USD',
+  coinGlassMinUsdEnv: 'COINGLASS_WHALE_ARB_LEVEL_MIN_USD',
+  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_ARB_MAX_DISTANCE_USD',
+  coinGlassMaxDistanceUsd: 0.01,
+  coinGlass: coinGlassArbWhaleCollector
 };
 
 const SOL_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
@@ -3234,6 +3276,14 @@ export const openLiquidityV2WldTradeMonitor = new OpenLiquidityV2EthTradeMonitor
 export const openLiquidityV2ImxTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
   openLiquidityV2ImxCollector,
   IMX_MONITOR_CONFIG
+);
+export const openLiquidityV2CrvTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
+  openLiquidityV2CrvCollector,
+  CRV_MONITOR_CONFIG
+);
+export const openLiquidityV2ArbTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
+  openLiquidityV2ArbCollector,
+  ARB_MONITOR_CONFIG
 );
 
 export const openLiquidityV2SolTradeMonitor = new OpenLiquidityV2EthTradeMonitor(

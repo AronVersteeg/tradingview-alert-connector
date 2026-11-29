@@ -1,10 +1,12 @@
 # Per-Pair Entry Modes
 
-BTC, ETH, IMX, INJ, SOL, WLD and ZEC each have an independent selector:
+ARB, BTC, CRV, ETH, IMX, INJ, SOL, WLD and ZEC each have an independent selector:
 
 | Pair | Environment variable |
 | --- | --- |
 | BTC | `BTC_ENTRY_MODE` |
+| CRV | `CRV_ENTRY_MODE` |
+| ARB | `ARB_ENTRY_MODE` |
 | ETH | `ETH_ENTRY_MODE` |
 | INJ | `INJ_ENTRY_MODE` |
 | IMX | `IMX_ENTRY_MODE` |
@@ -47,12 +49,12 @@ routing keeps its pre-selector behavior while the new selector is absent.
 An explicit selector overrides that old entry boolean and excludes legacy
 Delay/Shadow entries, including in Manual and Off. BTC retains its existing
 default of Manual when its selector is absent.
-IMX, INJ and WLD default to `off` with no legacy entry fallback; this preserves
+ARB, CRV, IMX, INJ and WLD default to `off` with no legacy entry fallback; this preserves
 monitoring and protection of existing positions. To make new entries eligible,
 explicitly select a mode and enable the pair's auto-trade switch.
 
 The existing `OPEN_LIQUIDITY_V2_<PAIR>_AUTO_TRADE_ENABLED` remains the execution
-kill switch for ETH/IMX/INJ/SOL/WLD/ZEC. Selecting a mode never overrides
+kill switch for ARB/CRV/ETH/IMX/INJ/SOL/WLD/ZEC. Selecting a mode never overrides
 an explicit false auto-trade value. BTC retains
 `DECENTRADER_AUTO_TRADE_ENABLED` as its execution master. Automatic entry monitors
 and protective SL/trailing settings must also remain enabled; Manual retains
@@ -91,7 +93,7 @@ The internal automatic Purple setup id remains `purple-green-trail` for all
 pairs; this is not an extra user-facing selector value.
 
 Manual retains its existing planner/source, quarter-body initial SL, TP ladder
-and normal dYdX fractal management. BTC and IMX manual triggers use Binance Spot;
+and normal dYdX fractal management. ARB, BTC, CRV and IMX manual triggers use Binance Spot;
 the other manual triggers remain Binance Futures. The selector does
 not convert their strategy, source or stop policy into the automatic model.
 

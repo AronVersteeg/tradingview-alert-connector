@@ -32,6 +32,8 @@ const SHADOW_MARKETS: Array<{ market: DailyFractalMarket; asset: string; symbol:
   { market: 'ZEC-USD', asset: 'ZEC', symbol: 'ZECUSDT' },
   { market: 'WLD-USD', asset: 'WLD', symbol: 'WLDUSDT' },
   { market: 'IMX-USD', asset: 'IMX', symbol: 'IMXUSDT' },
+  { market: 'CRV-USD', asset: 'CRV', symbol: 'CRVUSDT' },
+  { market: 'ARB-USD', asset: 'ARB', symbol: 'ARBUSDT' },
   { market: 'PAXG-USD', asset: 'GOLD', symbol: 'XAUUSDT' },
   { market: 'XAG-USD', asset: 'SILVER', symbol: 'XAGUSDT' }
 ];

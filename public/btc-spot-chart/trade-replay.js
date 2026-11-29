@@ -1,5 +1,5 @@
 const root = document.getElementById('btcTradeReplay');
-const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD']]);
+const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD']]);
 const market = markets.get(new URLSearchParams(location.search).get('source'));
 if (root && market) init(market);
 

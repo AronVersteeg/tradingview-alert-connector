@@ -11,6 +11,8 @@ use these explicit sources:
 | SOL-USD | SOLUSDT | Spot |
 | WLD-USD | WLDUSDT | Spot |
 | IMX-USD | IMXUSDT | Spot |
+| CRV-USD | CRVUSDT | Spot |
+| ARB-USD | ARBUSDT | Spot |
 | ZEC-USD | ZECUSDT | Spot |
 | PAXG-USD (GOLD) | XAUUSDT | Futures |
 | XAG-USD (SILVER) | XAGUSDT | Futures |

@@ -931,6 +931,8 @@ export const decentralizedDomCollectorsByMarket: Record<string, DecentralizedDom
   'ZEC-USD': new DecentralizedDomCollector({ market: 'ZEC-USD', hyperliquidCoin: 'ZEC', historySubdirectory: 'zec-usd' }),
   'WLD-USD': new DecentralizedDomCollector({ market: 'WLD-USD', hyperliquidCoin: 'WLD', historySubdirectory: 'wld-usd' }),
   'IMX-USD': new DecentralizedDomCollector({ market: 'IMX-USD', hyperliquidCoin: 'IMX', historySubdirectory: 'imx-usd' }),
+  'CRV-USD': new DecentralizedDomCollector({ market: 'CRV-USD', hyperliquidCoin: 'CRV', historySubdirectory: 'crv-usd' }),
+  'ARB-USD': new DecentralizedDomCollector({ market: 'ARB-USD', hyperliquidCoin: 'ARB', historySubdirectory: 'arb-usd' }),
   'PAXG-USD': new DecentralizedDomCollector({ market: 'PAXG-USD', historySubdirectory: 'paxg-usd' }),
   'XAG-USD': new DecentralizedDomCollector({ market: 'XAG-USD', historySubdirectory: 'xag-usd' })
 };

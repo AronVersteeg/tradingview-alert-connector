@@ -1,5 +1,5 @@
 import { binanceDailyFractalHistory, latestExpectedFractalClose } from './binanceDailyFractalHistory';
-import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, zecSpotChartFeed, SpotChartPage } from './binanceSpotChart';
+import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed, arbSpotChartFeed, zecSpotChartFeed, SpotChartPage } from './binanceSpotChart';
 import { PurpleLineMarket, purpleLineEntryEnabled, purpleLineSetupForMarket, spotSetupUsesPurple } from './purpleLineSetup';
 import { ethIntrusionFuturesDeltaFeed } from './intrusionFuturesDelta';
 import type { AtrEntryReading } from './atrEntry';
@@ -111,7 +111,7 @@ export async function readPurpleLineSignal(market: PurpleLineMarket, payload: an
   const now = Date.now();
   const daily = await readSpotDailyFractals(market, now);
   const feed = { 'BTC-USD': binanceSpotChartFeed, 'ETH-USD': ethSpotChartFeed,
-    'INJ-USD': injSpotChartFeed, 'SOL-USD': solSpotChartFeed, 'ZEC-USD': zecSpotChartFeed, 'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed }[market];
+    'INJ-USD': injSpotChartFeed, 'SOL-USD': solSpotChartFeed, 'ZEC-USD': zecSpotChartFeed, 'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed }[market];
   const page = await feed.page();
   return evaluatePurpleLineSignal(market, payload, intrusions, page, daily, now);
 }

@@ -136,6 +136,8 @@ describe('Binance daily Williams fractal history', () => {
       'SOL-USD': { symbol: 'SOLUSDT', venue: 'Binance Spot' },
       'WLD-USD': { symbol: 'WLDUSDT', venue: 'Binance Spot' },
       'IMX-USD': { symbol: 'IMXUSDT', venue: 'Binance Spot' },
+      'CRV-USD': { symbol: 'CRVUSDT', venue: 'Binance Spot' },
+      'ARB-USD': { symbol: 'ARBUSDT', venue: 'Binance Spot' },
       'ZEC-USD': { symbol: 'ZECUSDT', venue: 'Binance Spot' },
       'PAXG-USD': { symbol: 'XAUUSDT', venue: 'Binance Futures' },
       'XAG-USD': { symbol: 'XAGUSDT', venue: 'Binance Futures' }

@@ -43,7 +43,7 @@ async function main() {
   }
   const daysTo = latestExpectedFractalClose('1d', through) + 1;
   const daysFrom = Math.max(Math.floor(from / DAY) * DAY - 999 * DAY,
-    market === 'WLD-USD' ? Date.UTC(2023, 6, 24) : market === 'IMX-USD' ? Date.UTC(2022, 0, 10) : 0);
+    market === 'WLD-USD' ? Date.UTC(2023, 6, 24) : market === 'IMX-USD' ? Date.UTC(2022, 0, 10) : market === 'ARB-USD' ? Date.UTC(2023, 2, 23) : 0);
   const days: ReturnType<typeof parseBinanceDailyCandles> = cache ? cache.daily.filter(([at]: number[]) => at >= daysFrom && at < daysTo)
     .map(([openTime, closeTime, high, low]: [number, number, string, string]) => ({ openTime, closeTime, high, low }))
     : parseBinanceDailyCandles(await page(setup.symbol, '1d', daysFrom, daysTo), through);

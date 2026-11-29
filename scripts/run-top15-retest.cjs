@@ -7,7 +7,7 @@ const { simulateGreenRetest } = require('../src/research/greenRetest');
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const WARM = 8760, MAX_DAILY_DAYS = 999, MAX_HOURLY = 999;
-const PRODUCTION_STEPS = { BTC: 100, ETH: 5, SOL: 0.1, INJ: 0.01, ZEC: 1, WLD: 0.005, IMX: 0.002 };
+const PRODUCTION_STEPS = { BTC: 100, ETH: 5, SOL: 0.1, INJ: 0.01, ZEC: 1, WLD: 0.005, IMX: 0.002, CRV: 0.001, ARB: 0.002 };
 const VERIFIED_LISTING = { TAO: Date.UTC(2024, 3, 11, 12), HYPE: Date.UTC(2026, 8, 24, 11), WLD: Date.UTC(2023, 6, 24, 9) };
 const MAINTENANCE = Date.UTC(2023, 2, 24, 12);
 const iso = at => new Date(at).toISOString();

@@ -13,7 +13,7 @@ import {
 } from './decentraderGapMonitor';
 
 type CoinGlassWhaleCollectorConfig = {
-  asset: 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX';
+  asset: 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB';
   defaultSymbol: string;
   defaultMinUsd: number;
   defaultStrongUsd: number;
@@ -50,6 +50,20 @@ const IMX_CONFIG: CoinGlassWhaleCollectorConfig = {
   defaultMinUsd: 250_000,
   defaultStrongUsd: 1_000_000,
   historySuffix: 'imx'
+};
+const CRV_CONFIG: CoinGlassWhaleCollectorConfig = {
+  asset: 'CRV',
+  defaultSymbol: 'Binance_CRVUSDT',
+  defaultMinUsd: 250_000,
+  defaultStrongUsd: 1_000_000,
+  historySuffix: 'crv'
+};
+const ARB_CONFIG: CoinGlassWhaleCollectorConfig = {
+  asset: 'ARB',
+  defaultSymbol: 'Binance_ARBUSDT',
+  defaultMinUsd: 250_000,
+  defaultStrongUsd: 1_000_000,
+  historySuffix: 'arb'
 };
 
 const SOL_CONFIG: CoinGlassWhaleCollectorConfig = {
@@ -444,5 +458,7 @@ export const coinGlassEthWhaleCollector = new CoinGlassEthWhaleCollector();
 export const coinGlassInjWhaleCollector = new CoinGlassEthWhaleCollector(INJ_CONFIG);
 export const coinGlassWldWhaleCollector = new CoinGlassEthWhaleCollector(WLD_CONFIG);
 export const coinGlassImxWhaleCollector = new CoinGlassEthWhaleCollector(IMX_CONFIG);
+export const coinGlassCrvWhaleCollector = new CoinGlassEthWhaleCollector(CRV_CONFIG);
+export const coinGlassArbWhaleCollector = new CoinGlassEthWhaleCollector(ARB_CONFIG);
 export const coinGlassSolWhaleCollector = new CoinGlassEthWhaleCollector(SOL_CONFIG);
 export const coinGlassZecWhaleCollector = new CoinGlassEthWhaleCollector(ZEC_CONFIG);

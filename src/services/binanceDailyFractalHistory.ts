@@ -16,6 +16,8 @@ export const BINANCE_DAILY_FRACTAL_MARKETS = {
   'INJ-USD': { symbol: 'INJUSDT', venue: 'Binance Spot' },
   'WLD-USD': { symbol: 'WLDUSDT', venue: 'Binance Spot' },
   'IMX-USD': { symbol: 'IMXUSDT', venue: 'Binance Spot' },
+  'CRV-USD': { symbol: 'CRVUSDT', venue: 'Binance Spot' },
+  'ARB-USD': { symbol: 'ARBUSDT', venue: 'Binance Spot' },
   'SOL-USD': { symbol: 'SOLUSDT', venue: 'Binance Spot' },
   'ZEC-USD': { symbol: 'ZECUSDT', venue: 'Binance Spot' },
   // Binance has no XAUUSDT/XAGUSDT Spot market. Do not substitute a proxy.
