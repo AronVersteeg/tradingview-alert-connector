@@ -23,6 +23,7 @@ import path from 'path';
 import { AbstractDexClient } from '../abstractDexClient';
 import { createReadResilientIndexerClient } from './indexerReadRecovery';
 import { constrainEntryPrice, entryRiskLimit, findRiskCompatibleEntry, EntryRiskLimit } from './entryRiskGuard';
+import { estimateEquityTierLimit } from './equityTier';
 import { BtcReplayStopJournal, BtcTradeReplay } from './btcTradeReplay';
 import { dydxPositionIdentity, matchDydxClosedPosition, type DydxPositionIdentity } from '../atrPurplePlusLive';
 
@@ -1609,6 +1610,9 @@ export class DydxV4Client extends AbstractDexClient {
     if (flatEntry && (!Number.isFinite(targetSize) || Math.abs(targetSize) < this.TOLERANCE)) {
       throw new Error(`Flat-only entry for ${market} has no executable size after risk checks.`);
     }
+    if (Math.abs(targetSize) >= this.TOLERANCE && (flatEntry || priceReference?.entryRiskSizing)) {
+      await this.warnIfEquityTierLooksBlocked(market, profile.placeStaticStop && !this.shouldSkipStaticStop(alert));
+    }
     if (flatEntry) await this.cancelOpenOrders(market, true);
     else await this.cancelOpenOrders(market);
 
@@ -1742,6 +1746,41 @@ export class DydxV4Client extends AbstractDexClient {
     const profileName = this.normalizeExecutionProfileName(rawProfile);
 
     return this.EXECUTION_PROFILES[profileName];
+  }
+
+  private async warnIfEquityTierLooksBlocked(market: string, needsStop: boolean): Promise<void> {
+    let cancelTimeout: (() => void) | undefined;
+    try {
+      const validator = this.client?.validatorClient?.get;
+      const account = this.indexer?.account;
+      const address = this.wallet?.address;
+      if (!address || typeof validator?.getEquityTierLimitConfiguration !== 'function' ||
+        typeof account?.getSubaccount !== 'function') return;
+
+      const snapshot = await Promise.race([
+        Promise.all([validator.getEquityTierLimitConfiguration(), account.getSubaccount(address, 0)]),
+        new Promise<undefined>(resolve => {
+          const timeout = setTimeout(resolve, 750);
+          cancelTimeout = () => clearTimeout(timeout);
+        })
+      ]);
+      if (!snapshot) return;
+      const [configuration, data] = snapshot;
+      const tiers = configuration.equityTierLimitConfig;
+      const equity = (data?.subaccount ?? data)?.equity;
+      const shortTermLimit = estimateEquityTierLimit(equity, tiers?.shortTermOrderEquityTiers);
+      const statefulLimit = needsStop ? estimateEquityTierLimit(equity, tiers?.statefulOrderEquityTiers) : undefined;
+      if (shortTermLimit === 0 || statefulLimit === 0) {
+        console.warn('dYdX entry equity-tier preflight: indexed equity indicates a zero order limit.', {
+          market, shortTermLimit, statefulLimit,
+          reason: 'Estimate only; the validator makes the final decision.'
+        });
+      }
+    } catch {
+      // Indexer equity is approximate and an unavailable forecast must not prevent an entry.
+    } finally {
+      cancelTimeout?.();
+    }
   }
 
   private normalizeExecutionProfileName(
@@ -3015,6 +3054,11 @@ export class DydxV4Client extends AbstractDexClient {
         submitResult
       };
     } catch (error) {
+      if (!reduceOnly && /opening order would exceed equity tier limit of \d+/i.test(this.getErrorSearchText(error))) {
+        console.warn('dYdX rejected the order on the subaccount equity tier.', {
+          market, size, code: 'DYDX_EQUITY_TIER_LIMIT'
+        });
+      }
       console.error('Correction order placement rejected before polling:', {
         ...placedOrder,
         error: this.serializeError(error)

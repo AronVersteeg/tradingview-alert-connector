@@ -5,6 +5,7 @@ import {
   findRiskCompatibleEntry
 } from '../src/services/dydx_v4/entryRiskGuard';
 import { DydxV4Client } from '../src/services/dydx_v4/dydxV4Client';
+import { estimateEquityTierLimit } from '../src/services/dydx_v4/equityTier';
 
 describe('managed entry stop-risk protection', () => {
   beforeEach(() => {
@@ -115,6 +116,52 @@ describe('managed entry stop-risk protection', () => {
       static_sl: 90, signal: 'LONG_ENTRY', profile: 'MANAGED', decentrader: { riskBudgetUsd: 10 } };
     return { client, alert };
   }
+
+  const equityTiers = [
+    { usdTncRequired: Uint8Array.of(2), limit: 0 },
+    { usdTncRequired: Uint8Array.of(2, 1, 0x31, 0x2d, 0), limit: 1 }
+  ];
+
+  test.each([['17.664158', 0], ['19.999999', 0], ['20.000000', 1], ['-4', 0], [null, undefined]])(
+    'estimates the chain tier for indexer equity %s', (equity, limit) => {
+      expect(estimateEquityTierLimit(equity, equityTiers)).toBe(limit);
+    }
+  );
+
+  test('does not assume a zero limit when the chain data is unavailable or undecodable', () => {
+    expect(estimateEquityTierLimit(17, [])).toBeUndefined();
+    expect(estimateEquityTierLimit(17, [...equityTiers, { usdTncRequired: Uint8Array.of(4), limit: 2 }])).toBeUndefined();
+  });
+
+  test('warns before cancellation on a zero tier without blocking or resizing a managed entry', async () => {
+    const { client, alert } = clientAndAlert();
+    client.wallet = { address: 'wallet' };
+    client.indexer.account = { getSubaccount: jest.fn().mockResolvedValue({ subaccount: { equity: '17.664158' } }) };
+    client.client = { validatorClient: { get: { getEquityTierLimitConfiguration: jest.fn().mockResolvedValue({
+      equityTierLimitConfig: { shortTermOrderEquityTiers: equityTiers, statefulOrderEquityTiers: equityTiers }
+    }) } } };
+    client.cancelOpenOrders.mockImplementation(() => expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('equity-tier preflight'), { market: 'ETH-USD', shortTermLimit: 0, statefulLimit: 0, reason: expect.any(String) }));
+    await client.placeOrderForMarket('ETH-USD', alert, { requireFlat: true });
+    expect(client.reachTargetPositionOrFailsafeFlat).toHaveBeenCalledWith('ETH-USD', .6, expect.any(Object));
+  });
+
+  test('does not depend on slow equity-tier reads to continue', async () => {
+    jest.useFakeTimers();
+    try {
+      const { client, alert } = clientAndAlert();
+      client.wallet = { address: 'wallet' };
+      client.indexer.account = { getSubaccount: jest.fn().mockResolvedValue({ subaccount: { equity: '17' } }) };
+      client.client = { validatorClient: { get: { getEquityTierLimitConfiguration: () => new Promise(() => {}) } } };
+      const pending = client.placeOrderForMarket('ETH-USD', alert, { requireFlat: true });
+      await jest.advanceTimersByTimeAsync(750);
+      await pending;
+      expect(client.reachTargetPositionOrFailsafeFlat).toHaveBeenCalledTimes(1);
+      expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('equity-tier preflight'), expect.anything());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   test('rejects a quote that cannot support the minimum size before cancelling existing protection', async () => {
     const { client, alert } = clientAndAlert();
@@ -329,5 +376,16 @@ describe('managed entry stop-risk protection', () => {
       source: 'test', beforeEntrySubmit: async () => { throw new Error('disk full'); }
     })).rejects.toThrow('disk full');
     expect(client.client.placeOrder).not.toHaveBeenCalled();
+  });
+
+  test('labels the actual validator equity-tier refusal and preserves the original error', async () => {
+    const { client } = clientAndAlert();
+    const rejection = new Error('Broadcasting transaction failed: Opening order would exceed equity tier limit of 0');
+    client.submitDydxTransaction = jest.fn().mockRejectedValue(rejection);
+    client.logOrderDiagnostics = jest.fn();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(client.placeCorrectionOrder('ZEC-USD', 'SELL', .1, false)).rejects.toBe(rejection);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('subaccount equity tier'),
+      { market: 'ZEC-USD', size: .1, code: 'DYDX_EQUITY_TIER_LIMIT' });
   });
 });

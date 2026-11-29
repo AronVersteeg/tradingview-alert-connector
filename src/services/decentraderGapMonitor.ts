@@ -25,7 +25,7 @@ import {
 import {
   allocateStepSizes,
   selectDelayedNewest,
-  selectEntryNotional
+  evaluateEntryNotional
 } from './decentraderExecutionPolicy';
 import { binanceGet } from './binanceHttp';
 import {
@@ -4758,7 +4758,7 @@ export function buildDirectionalPlan(
   const hardCollateralBudget = Math.max(0, freeCollateral) * modeConfig.collateralUse;
   const hardCollateralCappedNotional = hardCollateralBudget / marginFraction;
   const fixedUsdRiskSizing = riskBudget.source === 'fixed-usd';
-  const notional = selectEntryNotional({
+  const { notional, limitedBy } = evaluateEntryNotional({
     fixedUsdRisk: fixedUsdRiskSizing,
     desiredNotional,
     collateralCappedNotional,
@@ -4788,7 +4788,9 @@ export function buildDirectionalPlan(
     statusReason: !stop.valid
       ? stop.reason
       : invalidSize
-        ? `Risk-capped size ${rawSize} is below dYdX minimum ${stepSize}.`
+        ? `Calculated size ${rawSize} rounds to ${size}, below dYdX minimum ${stepSize}. ` +
+          `Binding sizing cap(s): ${limitedBy.join(', ')} (notional ${notional} USD; ` +
+          `risk budget ${riskBudgetUsd} USD; minimum size risk ${minimumOrderRiskUsd} USD).`
         : undefined,
     trigger: {
       type: gap ? (isLong ? 'gap-left-edge' : 'gap-right-edge') : 'no-clean-gap',
@@ -4911,7 +4913,10 @@ export function buildDecentraderOrderAlert(plan: any, signature: string): AlertO
   }
 
   if (!Number.isFinite(size) || size <= 0) {
-    throw new Error('Decentrader trade execution skipped: active plan has no positive dYdX size.');
+    throw new Error(`${plan.market || decentraderTradeMarket()} entry not sent: ` +
+      (activePlan?.status === 'invalid-size' && activePlan?.statusReason
+        ? activePlan.statusReason
+        : 'Active plan has no positive dYdX size and provided no sizing rejection reason.'));
   }
 
   if (!Number.isFinite(referencePrice) || referencePrice <= 0) {
