@@ -2,6 +2,7 @@ const { transformView, install } = require('../public/btc-spot-chart/interaction
 
 const view = () => ({ time: { from: 0, to: 100 }, price: { from: 100, to: 200 }, width: 100,
   height: 200, priceTopY: 20, pricePixels: 100 });
+const lowPriceView = () => ({ ...view(), price: { from: .19, to: .23 } });
 
 describe('histomap-style Spot pan and zoom', () => {
   test('pans both axes directly with the pointer without changing scale', () => {
@@ -16,7 +17,25 @@ describe('histomap-style Spot pan and zoom', () => {
     expect(transformView(view(), { factor: .5, time: false })).not.toHaveProperty('time');
     const result = transformView(view(), { factor: 1e-8, dy: -1e6 });
     expect(result.price.from).toBeGreaterThan(0);
-    expect(result.price.to - result.price.from).toBeCloseTo(1);
+    expect(result.price.to - result.price.from).toBeCloseTo(.04, 8);
+  });
+  test('pans and zooms around the anchor without inflating a sub-dollar chart', () => {
+    const current = lowPriceView();
+    const pan = transformView(current, { dx: 10, dy: 20, minPriceMove: .0001 }).price;
+    expect(pan.from).toBeCloseTo(.198, 8);
+    expect(pan.to - pan.from).toBeCloseTo(.04, 8);
+    const zoom = transformView(current, { factor: .5, y: 70, minPriceMove: .0001 }).price;
+    expect(zoom.from).toBeCloseTo(.20, 8);
+    expect(zoom.to).toBeCloseTo(.22, 8);
+    const min = transformView(current, { factor: .0001, minPriceMove: .0001 }).price;
+    expect(min.to - min.from).toBeCloseTo(.0004, 8);
+  });
+  test('does not widen an already tighter price view on the first interaction', () => {
+    const current = { ...lowPriceView(), price: { from: .2, to: .2002 } };
+    for (const factor of [1, .5]) {
+      const { price } = transformView(current, { factor, dy: 5, minPriceMove: .0001 });
+      expect(price.to - price.from).toBeCloseTo(.0002, 8);
+    }
   });
   test('preserves future space in live zoom but allows historical pans and zooms', () => {
     const live = { ...view(), time: { from: 0, to: 159 } };
@@ -25,8 +44,8 @@ describe('histomap-style Spot pan and zoom', () => {
     expect(transformView(view(), { factor: .5, pinRight: true, count: 1000, lead: 10 }).time).toEqual({ from: 25, to: 75 });
   });
 
-  function harness() {
-    let state: any = view();
+  function harness(initial = view(), minPriceMove = .01) {
+    let state: any = initial;
     const listeners = new Map(), captures = new Set(), classes = new Set();
     const element: any = {
       getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -37,7 +56,7 @@ describe('histomap-style Spot pan and zoom', () => {
       releasePointerCapture: (id: number) => captures.delete(id)
     };
     const adapter = { read: () => state, apply: jest.fn((next: any) => { state = { ...state, ...next }; }),
-      constraints: () => ({ count: 1000, lead: 10 }), onChange: jest.fn(), reset: jest.fn(), onTap: jest.fn(), onEnd: jest.fn() };
+      constraints: () => ({ count: 1000, lead: 10, minPriceMove }), onChange: jest.fn(), reset: jest.fn(), onTap: jest.fn(), onEnd: jest.fn() };
     const control = install(element, adapter);
     const fire = (type: string, x: number, y: number, id = 1, extra = {}) => {
       const event = { type, pointerId: id, pointerType: 'touch', button: 0, clientX: x, clientY: y,
@@ -67,6 +86,18 @@ describe('histomap-style Spot pan and zoom', () => {
     expect(h.adapter.onTap).not.toHaveBeenCalled();
     jest.advanceTimersByTime(500); expect(h.adapter.apply).toHaveBeenCalledTimes(1);
     h.control.destroy(); expect(h.listeners.size).toBe(0);
+  });
+  test('one-finger tap and resting two-finger jitter leave the sub-dollar viewport unchanged', () => {
+    const initial = lowPriceView(), h = harness(initial, .0001);
+    h.fire('pointerdown', 40, 50); h.fire('pointermove', 42, 51); h.fire('pointerup', 42, 51);
+    expect(h.adapter.onTap).toHaveBeenCalledTimes(1);
+    h.fire('pointerdown', 20, 50, 1); h.fire('pointerdown', 80, 50, 2);
+    h.fire('pointermove', 81, 51, 2); jest.advanceTimersByTime(16);
+    h.fire('pointerup', 81, 51, 2); h.fire('pointerup', 20, 50, 1);
+    expect(h.adapter.apply).not.toHaveBeenCalled();
+    expect(h.adapter.reset).not.toHaveBeenCalled();
+    expect(h.state()).toEqual(initial);
+    h.control.destroy();
   });
   test('transitions from two fingers to one without jumping or activating a tap', () => {
     const h = harness();

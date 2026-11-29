@@ -36,6 +36,7 @@
   const api = `/open-liquidity/v2/${asset}-spot-candles`;
   const streamUrls = [443, 9443].map(port => `wss://stream.binance.com:${port}/ws/${symbol.toLowerCase()}@kline_1h`);
   const priceDigits = ['wld', 'imx', 'crv', 'arb'].includes(asset) ? 4 : asset === 'inj' ? 3 : 2;
+  const minPriceMove = 10 ** -priceDigits;
   const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
   let zone = 'Europe/Amsterdam';
   let library, chart, candlesSeries, initialization;
@@ -589,7 +590,7 @@
       candlesSeries = chart.addSeries(library.CandlestickSeries, {
         upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,
         wickUpColor: '#26a69a', wickDownColor: '#ef5350',
-        priceFormat: { type: 'price', precision: priceDigits, minMove: 10 ** -priceDigits }, autoscaleInfoProvider: fractalAutoscale
+        priceFormat: { type: 'price', precision: priceDigits, minMove: minPriceMove }, autoscaleInfoProvider: fractalAutoscale
       });
       manualLayer = new manualLevels.ManualLevelLines(candlesSeries);
       candlesSeries.attachPrimitive(manualLayer);
@@ -639,7 +640,7 @@
           return { time, price, width: chart.timeScale().width(), height: chartCanvas.clientHeight - chart.timeScale().height(),
             priceTopY: top, pricePixels: bottom - top };
         },
-        constraints: () => ({ count: candles.length, lead: projectionLead() }),
+        constraints: () => ({ count: candles.length, lead: projectionLead(), minPriceMove }),
         apply: (view) => {
           if (destroyed) return;
           if (view.time) chart.timeScale().setVisibleLogicalRange(view.time);

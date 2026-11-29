@@ -5,7 +5,7 @@
 
   function transformView(view, options = {}) {
     const { factor = 1, dx = 0, dy = 0, x = view.width / 2, y = view.height / 2,
-      time = true, price = true, pinRight = false, count, lead } = options;
+      time = true, price = true, pinRight = false, count, lead, minPriceMove = .01 } = options;
     const result = {};
     if (time) {
       const span = view.time.to - view.time.from;
@@ -16,7 +16,9 @@
     }
     if (price) {
       const span = view.price.to - view.price.from;
-      const next = clamp(span * factor, 1, 1e9);
+      const tick = Number.isFinite(minPriceMove) && minPriceMove > 0 ? minPriceMove : .01;
+      // Zoom in price ticks; a pan must keep the current span even below one dollar.
+      const next = factor === 1 ? span : clamp(span * factor, Math.min(span, tick * 4), Math.max(span, 1e9));
       const anchor = view.price.to + ((view.priceTopY - y) / view.pricePixels) * span;
       const from = anchor - ((anchor - view.price.from) / span) * next + (dy / view.pricePixels) * next;
       result.price = { from: Math.max(.00000001, from), to: Math.max(.00000001, from) + next };
@@ -67,7 +69,7 @@
       if (!pointers.has(event.pointerId) || !start) return;
       stop(event); pointers.set(event.pointerId, point(event));
       const center = metrics(), dx = center.x - start.center.x, dy = center.y - start.center.y;
-      if (Math.hypot(dx, dy) > 3 || pointers.size > 1) start.moved = true;
+      if (Math.hypot(dx, dy) > 3 || Math.abs(center.distance - start.center.distance) > 3) start.moved = true;
       if (!start.moved) return;
       lastTap = null;
       if (pointers.size > 1) {
