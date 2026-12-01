@@ -30,9 +30,9 @@ test('INJ chart routes and feeds use the native Spot replica, not another pair',
 
 test.each(['green', 'purple', 'atr', 'atr-purple'] as RetestMode[])('%s INJ retest reaches the archive end', mode => {
   const history = readRetestHistory(market, mode)!;
-  expect(history.context.from).toBe(Date.UTC(2025, 10, 21, 12));
+  expect(history.context.from).toBe(Date.UTC(2024, 2, 7, 16));
   const result = buildGreenRetestWithHistory(history, undefined, mode);
-  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 0, through: Date.UTC(2026, 10, 20, 7) });
+  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 393, through: Date.UTC(2026, 10, 20, 7) });
   expect(result.incompleteAt).toBeUndefined();
   expect(result.trades.some(trade => trade.status === 'CLOSED')).toBe(true);
 });

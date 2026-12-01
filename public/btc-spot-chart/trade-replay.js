@@ -262,6 +262,7 @@ function init(market) {
       coverageText(data),
       Number.isInteger(data.tradeCount) ? `${data.tradeCount} gesimuleerde trades` : '',
       data.missingDydxHours > 0 ? `${data.missingDydxHours} dYdX-uren ontbreken` : '',
+      data.tradeInterruptions?.length > 0 ? `${data.tradeInterruptions.length} onderbroken door datagaten · zonder P&L` : '',
       Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
         ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : ''
     ].filter(Boolean).join(' | ');

@@ -24,15 +24,17 @@ const incomplete = { ...open, id: String(hour(3)), status: 'INCOMPLETE', markToM
 const trades = [incomplete, open, trade];
 const purpleTrade = { ...trade, id: String(hour(12)), openedAt: hour(12), grossPnl: -7.5, dailyLevels: [82000] };
 const purplePlusTrade = { ...purpleTrade, grossPnl: 4.5 };
-const coverage = { riskBudgetUsd: 15, tradeCount: trades.length, from: Date.parse('2025-01-01T00:00:00Z'),
-  through: hour(42), historyCoverage: 'archive-plus-recent', missingDydxHours: 3 };
+const coverage = { riskBudgetUsd: 15, tradeCount: trades.length, from: Date.parse('2023-11-16T15:00:00Z'),
+  through: hour(42), historyCoverage: 'archive-plus-recent', missingDydxHours: 3,
+  tradeInterruptions: [{ tradeId: incomplete.id, at: hour(5) }] };
 const pageHtml = fs.readFileSync('public/decentrader_liquidity_timelapse.html', 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, tag => /(?:hourly-fractal-boxes|trade-replay)\.js/.test(tag) ? tag : '');
 
 async function run() {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
   try {
-    const sources = [['BTC', 'open-v2'], ['ETH', 'open-v2-eth'], ['SOL', 'open-v2-sol'], ['ZEC', 'open-v2-zec']];
+    const sources = ['BTC', 'ETH', 'SOL', 'ZEC', 'INJ', 'WLD', 'IMX', 'CRV', 'ARB']
+      .map(asset => [asset, asset === 'BTC' ? 'open-v2' : `open-v2-${asset.toLowerCase()}`]);
     for (const [asset, source] of sources) for (const viewport of [{ width: 1280, height: 850 }, { width: 390, height: 844 }]) {
       const market = `${asset}-USD`;
       const page = await browser.newPage({ viewport });
@@ -83,7 +85,8 @@ async function run() {
       assert(green > 40 && red > 40 && blue > 40 && yellow > 15, `Candles, SL and Yellow markers not visible: ${green}/${red}/${blue}/${yellow}; ${await page.locator('#btcReplayStatus').textContent()}; ${errors.join('; ')}`);
       assert.equal(await page.locator('#btcReplayEvents li:visible').count(), 5);
       assert.match(await page.locator('#btcReplaySummary').textContent(), /Geschatte bruto P&L.*Sizing-SL.*Initieel prijsrisico/);
-      assert.match(await page.locator('#btcReplayStatus').textContent(), /archief \+ recent.*3 gesimuleerde trades.*3 dYdX-uren ontbreken/);
+      assert.match(await page.locator('#btcReplayStatus').textContent(),
+        /16-11-2023.*archief \+ recent.*3 gesimuleerde trades.*3 dYdX-uren ontbreken.*1 onderbroken door datagaten/);
       assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /\$\s?\+15,00.*gesloten/);
       assert.match(await page.locator('#btcReplayTrade option').nth(1).textContent(), /\$\s?[-\u2212]2,50.*open/u);
       const total = page.locator('#btcReplayTotalPnl');

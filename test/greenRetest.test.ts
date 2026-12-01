@@ -122,12 +122,32 @@ describe('Green retest using current gates', () => {
     };
     const series = decodeGreenHistory('BTC-USD', file, at(11));
     expect(buildGreenRetestWithHistory(series, undefined)).toMatchObject({
-      incompleteAt: at(8), trades: [{ status: 'INCOMPLETE' }]
+      through: at(11), missingDydxHours: 1, incompleteAt: undefined,
+      tradeInterruptions: [{ tradeId: String(at(5)), at: at(8) }], trades: [{ status: 'INCOMPLETE' }]
     });
     expect(() => decodeGreenHistory('BTC-USD', { ...file, model: 'other' }, at(11))).toThrow('metadata');
     expect(() => decodeGreenHistory('SOL-USD', { ...file, model: PURPLE_LINE_SETUPS['SOL-USD'].modelVersion,
       priceStepUsd: PURPLE_LINE_SETUPS['SOL-USD'].priceStepUsd }, at(11))).toThrow('metadata');
     expect(() => decodeGreenHistory('BTC-USD', { ...file, greens: file.greens.slice().reverse() }, at(11))).toThrow('event history');
+  });
+
+  test('restarts flat after a gap only when there are later archived dYdX candles', () => {
+    const first = fixtures('long');
+    const shift = 12 * HOUR;
+    const second = fixtures('long', [9, 10]);
+    const context = { ...first.context, through: first.context.through + shift,
+      signals: [...first.context.signals, ...second.context.signals.map(signal => ({
+        ...signal, time: signal.time + shift / 1000, closedAt: signal.closedAt + shift / 1000
+      }))], yellows: [...first.context.yellows, ...second.context.yellows.map(yellow => ({ ...yellow, at: yellow.at + shift }))] };
+    const rows = [...first.rows.filter(row => row.timestamp !== iso(8)), ...second.rows.map(row => ({
+      ...row, timestamp: new Date(Date.parse(row.timestamp) + shift).toISOString()
+    }))];
+    const checked = buildGreenRetestWithHistory({ rows, context }, undefined);
+    expect(checked).toMatchObject({ missingDydxHours: 2, tradeInterruptions: [{ tradeId: String(at(5)), at: at(8) }],
+      trades: [{ status: 'INCOMPLETE', openedAt: at(5) }, { status: 'CLOSED', openedAt: at(17), closedAt: at(22) }] });
+    expect(checked.trades[0]).not.toHaveProperty('grossPnl');
+    expect(buildGreenRetestWithHistory(undefined, { rows, context }))
+      .toMatchObject({ incompleteAt: at(8), tradeInterruptions: [], trades: [{ status: 'INCOMPLETE' }] });
   });
 
   test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ships its own usable multi-month archive', market => {

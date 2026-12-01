@@ -2,7 +2,7 @@
 
 ## Dashboard: Green and Purple Retest
 
-The BTC, ETH, SOL and ZEC Public V2 panels show a hypothetical retest, not
+All nine Binance Spot Public V2 pairs show a hypothetical retest, not
 dYdX account positions. For each market, the archive is reconstructed from
 its own Binance USDT Spot and corresponding dYdX USD 1H candles. Green and
 directional Yellow signals are computed with the same causal cohort model
@@ -29,9 +29,12 @@ P&L separately, over the same market-specific time range.
   affect following candles only. An existing stop hit inside an hour takes
   precedence over the Yellow at its end. No TPs. An adverse opening gap exits
   at the adverse open. The exact intrabar exit time is unknown.
-- An unresolved missing dYdX hour while a position is open ends the retest with
-  an incomplete trade. Missing prices, fills and stops are not fabricated.
-  Exchange stop execution can differ from the simulated OHLC stop hit.
+- If an open position reaches a missing or unusable dYdX hour, the trade is
+  incomplete, has no exit or P&L, and its chart stops before the missing hour.
+  When more archived candles are available, the retest resumes from flat:
+  the later segment does not assume the previous position survived. A gap
+  without later archived candles still stops the retest. Exchange stop
+  execution can differ from the simulated OHLC stop hit.
 - Per-trade gross P&L appears in the trade picker and summary. Closed trades
   use the simulated exit price; an open trade is marked to the last closed
   dYdX hour in the replay. That value is explicitly unrealized. Incomplete
@@ -43,7 +46,8 @@ P&L separately, over the same market-specific time range.
   This leaves all signal, entry, stop and exit prices unchanged and does not
   touch the live configuration. Clearing the field restores the default.
 
-The retest is read-only, loaded on request, and cached for 60 seconds. It has
+The retest is read-only, loaded on request, and cached for 60 seconds with a
+bounded number of results. It has
 no dYdX account reads or writes and never invokes order placement. The recent
 500-hour Spot window can extend the archive when at least 24 overlapping
 hours agree on Green and Yellow events, and dYdX has consecutive new candles.
@@ -51,13 +55,15 @@ Both periods are simulated together, so an open position cannot reset at the
 join. Without a verified join the dashboard explicitly shows the archive cutoff.
 With no usable archive it falls back to the recent window only.
 
-The bundled BTC and ZEC retests start on 1 January 2025. ETH and SOL start
-on 11 October 2025 at 02:00 UTC, after missing dYdX hours that can interrupt
-open positions under the configured stop guards. A replay starts flat; it
-does not infer that an earlier position survived the missing candles.
+The bundled archives begin in November or December 2023 for BTC, ETH, SOL,
+ARB, CRV and WLD, in March 2024 for INJ and IMX, and in November 2024 for ZEC.
+The start is limited by the market's own available Binance Spot and usable
+dYdX v4 hours, with warmup for the fractal and cohort models. Earlier candles
+can warm up a model but cannot create entries before the stated start.
 
 The public endpoint is `GET /open-liquidity/v2/green-retest?market=ETH-USD`
-with optional `strategy=green` (default) or `strategy=purple`, and optional
+with optional `strategy=green` (default), `purple`, `atr`, `atr-purple`,
+or `atr-purple-plus`, and optional
 `id`. The older BTC-only URL remains an alias for BTC Green. Refresh
 each `research-data/*-green-retest-history.json` from the repository root
 before the recent window no longer overlaps it. No heavy historical downloads
@@ -72,6 +78,17 @@ The Green builder warms up the Spot model with 8,760 consecutive candles.
 The Purple builder uses that archive and writes a small signal sidecar for
 the same period, without duplicating the dYdX history. Missing dYdX source
 hours are left blank, never filled with Binance prices.
+
+To extend a previously bundled archive backwards, use
+`scripts/extend-dashboard-retest-history.ts <verified-sources> <staging-dir>`.
+The verified input contains `<ASSET>.json` with that market's Spot 1H and Daily
+candles and native dYdX v4 1H candles. The builder checks one week of overlap
+for Green, Yellow, Purple and ATR and compares the corresponding normalized
+dYdX candles. It prepends history without replacing existing rows or signals.
+For older hours without order-book mids, the indexer's trade OHLC is usable
+only when it recorded a real trade; an unpriced hour is not a flat candle.
+The one verified Binance Spot maintenance gap is only accepted in pre-signal
+warmup; dates with missing Spot data cannot produce historical signals.
 
 ## Legacy Protected Account Replay API
 

@@ -12,7 +12,7 @@ import { PURPLE_LINE_SETUPS, spotEntrySetups } from '../src/services/purpleLineS
 const { streamCandle } = require('../public/btc-spot-chart/data.js');
 const { readReplay } = require('../public/btc-spot-chart/historical-replay.js');
 const market = 'IMX-USD', symbol = 'IMXUSDT';
-const from = Date.UTC(2025, 10, 21, 12), through = Date.UTC(2026, 10, 22, 15);
+const from = Date.UTC(2024, 2, 9, 17), through = Date.UTC(2026, 10, 22, 15);
 
 test('IMX dashboard and order mode use the matching standalone feeds', () => {
   expect(isDailyFractalMarket(market)).toBe(true);
@@ -50,7 +50,7 @@ test.each(['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus'] as const)(
   expect(history.context.from).toBe(from);
   const result = mode === 'atr-purple-plus' ? buildAtrPurplePlusWithHistory(history, readRetestHistory(market, 'atr-purple'))
     : buildGreenRetestWithHistory(history, undefined, mode);
-  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 0, through });
+  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 2248, through });
   expect(result.incompleteAt).toBeUndefined();
   if (mode !== 'atr-purple-plus') expect(result.trades.some(trade => trade.status === 'CLOSED')).toBe(true);
 });

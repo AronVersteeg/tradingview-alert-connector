@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import axios from 'axios';
-import { IncrementalReplicaReplay, type SpotCandle } from '../src/services/openLiquidityV2Replica';
+import type { SpotCandle } from '../src/services/openLiquidityV2Replica';
 import type { DydxRsiCandle } from '../src/services/decentraderGapMonitor';
 import { purpleLineSetupForMarket, type PurpleLineMarket } from '../src/services/purpleLineSetup';
-import { greenRetestSignals, retestFractalRows } from '../src/research/greenRetest';
-import { GREEN_HISTORY_VERSION, GREEN_HISTORY_WARMUP_HOURS, decodeGreenHistory, greenHistoryPath,
+import { retestFractalRows } from '../src/research/greenRetest';
+import { reconstructArchiveEvents, serializeGreenHistory } from '../src/research/greenArchiveReplay';
+import { GREEN_HISTORY_VERSION, GREEN_HISTORY_WARMUP_HOURS, MAX_GREEN_HISTORY_HOURS, decodeGreenHistory, greenHistoryPath,
   type GreenHistoryArchive } from '../src/research/greenRetestHistory';
 
 const HOUR = 3_600_000;
@@ -33,7 +34,7 @@ async function main() {
   const setup = purpleLineSetupForMarket(market);
   if (!setup) throw new Error('Expected a supported Spot chart market.');
   if (![from, through].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms % HOUR === 0) ||
-      through <= from + HOUR || through > observedAt || through - from > 25_000 * HOUR) throw new Error('Invalid archive range.');
+      through <= from + HOUR || through > observedAt || through - from > (MAX_GREEN_HISTORY_HOURS - 1000) * HOUR) throw new Error('Invalid archive range.');
   const warmupFrom = from - GREEN_HISTORY_WARMUP_HOURS * HOUR;
   const sourceFile = process.argv[5];
   const cache = sourceFile ? JSON.parse(await fs.readFile(sourceFile, 'utf8')) : undefined;
@@ -73,35 +74,15 @@ async function main() {
     dydx.push(row ? [row.openRef, row.highRef, row.lowRef, row.closeRef] : null);
   }
 
-  const archive: GreenHistoryArchive = { market, version: GREEN_HISTORY_VERSION, model: setup.modelVersion,
-    priceStepUsd: setup.priceStepUsd, cohortWindowHours: GREEN_HISTORY_WARMUP_HOURS, from, through, dydxFrom,
-    dydx, greens: [], yellows: [] };
   const baseline = GREEN_HISTORY_WARMUP_HOURS + 1;
-  const replica = await IncrementalReplicaReplay.create(spot.slice(0, baseline), { frameLimit: 2,
-    priceStepUsd: setup.priceStepUsd, modelVersion: setup.modelVersion, cohortWindowHours: GREEN_HISTORY_WARMUP_HOURS });
-  for (let i = baseline; i < spot.length; i++) {
-    const candle = spot[i];
-    replica.append(candle, iso(candle.timestampMs + HOUR));
-    const [previous, next] = replica.snapshots;
-    const payload = { modelVersion: setup.modelVersion, quality: { causalModel: true, priceStepUsd: setup.priceStepUsd },
-      source: { market, sourceStatuses: [{ name: `Binance Spot ${setup.symbol} 1H`, ok: true }] },
-      frames: [previous, next].map(row => ({ t: row.effectiveAt.slice(0, 19).replace('T', ' '),
-        startedAtMs: Date.parse(row.effectiveAt), close: row.close, price: row.referencePrice })),
-      gaps: [previous.gap, next.gap], zoneSeed: previous.zoneSeed, zoneDeltas: [[], next.zoneDeltas] };
-    const result = greenRetestSignals(market, payload, candle.timestampMs + HOUR);
-    archive.greens.push(...result.signals.map((signal): GreenHistoryArchive['greens'][number] =>
-      [signal.closedAt * 1000, signal.direction, signal.edge, signal.close]));
-    archive.yellows.push(...result.yellows.map((row): GreenHistoryArchive['yellows'][number] => [row.at, row.direction]));
-    if ((i - baseline + 1) % 2000 === 0) console.log(`Replica reconstructed through ${iso(result.through)}`);
-  }
+  const { greens, yellows } = await reconstructArchiveEvents(market, spot.slice(0, baseline), spot.slice(baseline),
+    at => console.log(`Replica reconstructed through ${iso(at)}`));
+  const archive: GreenHistoryArchive = { market, version: GREEN_HISTORY_VERSION, model: setup.modelVersion,
+    priceStepUsd: setup.priceStepUsd, cohortWindowHours: GREEN_HISTORY_WARMUP_HOURS, from, through, dydxFrom, dydx, greens, yellows };
   decodeGreenHistory(market, archive);
   const output = greenHistoryPath(market);
   await fs.mkdir(path.dirname(output), { recursive: true });
-  // One record per line makes the reproducible snapshot reviewable and diffable.
-  const { dydx: candles, greens, yellows, ...metadata } = archive;
-  const recordLines = (key: string, rows: unknown[]) => `  ${JSON.stringify(key)}: [\n${rows.map(row => `    ${JSON.stringify(row)}`).join(',\n')}\n  ]`;
-  const header = JSON.stringify(metadata, null, 2).slice(0, -2);
-  await fs.writeFile(output, `${header},\n${recordLines('dydx', candles)},\n${recordLines('greens', greens)},\n${recordLines('yellows', yellows)}\n}\n`);
+  await fs.writeFile(output, serializeGreenHistory(archive));
   console.log(`Wrote ${rows.length} dYdX candles, ${greens.length} Green candidates and ${yellows.length} Yellows: ${output}`);
 }
 

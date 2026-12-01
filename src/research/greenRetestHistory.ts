@@ -7,7 +7,7 @@ import { ATR_ENTRY_PERIOD, atrEntryReading, atrEntryPasses, priorSpotAtr, type S
 import { filterGreenContinuation } from '../services/greenContinuationRule';
 
 const HOUR = 3_600_000;
-const MAX_HOURS = 26_304;
+export const MAX_GREEN_HISTORY_HOURS = 35_064;
 const MIN_OVERLAP_HOURS = 24;
 export const GREEN_HISTORY_VERSION = 1;
 export const GREEN_HISTORY_WARMUP_HOURS = 8760;
@@ -38,6 +38,8 @@ export function retestTradeMarkers(spotSignals: readonly SpotSignal[],
 type AtrMarker = { time: number; ratio: number };
 type Series = { context: Context; rows: DecentraderRow[]; atrMarkers?: AtrMarker[] };
 type Direction = 'long' | 'short';
+type Simulation = ReturnType<typeof simulateGreenRetest>;
+type TradeInterruption = { tradeId: string; at: number };
 type Candle = [open: number, high: number, low: number, close: number];
 export type GreenHistoryArchive = {
   market?: PurpleLineMarket;
@@ -128,7 +130,7 @@ export function decodeGreenHistory(market: PurpleLineMarket, file: GreenHistoryA
       file.model !== setup.modelVersion || file.priceStepUsd !== setup.priceStepUsd ||
       file.cohortWindowHours !== GREEN_HISTORY_WARMUP_HOURS || ![file.from, file.through, file.dydxFrom].every(isHour) ||
       file.through > now || file.through <= file.from + HOUR || file.dydxFrom > file.from ||
-      (file.through - file.dydxFrom) / HOUR > MAX_HOURS || file.dydx.length !== (file.through - file.dydxFrom) / HOUR) {
+      (file.through - file.dydxFrom) / HOUR > MAX_GREEN_HISTORY_HOURS || file.dydx.length !== (file.through - file.dydxFrom) / HOUR) {
     throw new Error(`${market} Green history archive metadata or coverage is invalid.`);
   }
   for (const events of [file.greens, file.yellows]) {
@@ -213,8 +215,32 @@ function extendHistory(history: Series, recent: Series): Series | undefined {
     yellows: [...past.yellows, ...live.yellows.filter(y => inExtension(y.at))] } };
 }
 
+function resumeAfterArchivedGaps(initial: Simulation, context: Context, rows: DecentraderRow[], archivedThrough?: number) {
+  const tradeInterruptions: TradeInterruption[] = [];
+  let lastArchived = 0;
+  for (let i = rows.length - 1; archivedThrough !== undefined && i >= 0; i--) {
+    const at = Date.parse(rows[i].timestamp);
+    if (at < archivedThrough) { lastArchived = at; break; }
+  }
+  const trades = [...initial.trades];
+  let { skipped, skippedWhileOpen } = initial;
+  let segment = initial;
+  // Keep the unresolved trade and never price an exit across a gap. Later archived
+  // data is a separate, flat-start simulation with the same entry and stop rules.
+  while (segment.incompleteAt !== undefined && segment.incompleteAt < lastArchived) {
+    const at = segment.incompleteAt;
+    tradeInterruptions.push({ at, tradeId: segment.trades.at(-1)!.id });
+    segment = simulateGreenRetest(rows, { ...context, from: at });
+    trades.push(...segment.trades);
+    skipped += segment.skipped;
+    skippedWhileOpen += segment.skippedWhileOpen;
+  }
+  return { trades, skipped, skippedWhileOpen, incompleteAt: segment.incompleteAt, tradeInterruptions };
+}
+
 export function buildGreenRetestWithHistory(history: Series | undefined, recent: Series | undefined, strategy: RetestStrategy = 'green',
-  continuation?: { archive?: Context; recent?: Context; bridge?: boolean }) {
+  continuation?: { archive?: Context; recent?: Context; bridge?: boolean },
+  archivedThrough = history?.context.through) {
   if (!history && !recent) throw new Error('No Green retest data available.');
   const extended = history && recent && extendHistory(history, recent);
   const selected = extended || history || recent!;
@@ -232,7 +258,8 @@ export function buildGreenRetestWithHistory(history: Series | undefined, recent:
     context = { ...context, signals };
     atrMarkers = atrMarkers?.filter(marker => hours.has(marker.time));
   }
-  const result = buildGreenRetestFromRows(context, selected.rows);
+  const base = buildGreenRetestFromRows(context, selected.rows);
+  const result = { ...base, ...resumeAfterArchivedGaps(base, context, selected.rows, archivedThrough) };
   const lastCheckedHour = result.incompleteAt ?? result.through;
   const covered = new Set(result.candles.map(row => row.time * 1000)
     .filter(at => at >= result.from && at < lastCheckedHour));
@@ -278,14 +305,16 @@ export function buildAtrPurplePlusWithHistory(purpleHistory?: Series, atrPurpleH
   }
   const from = Math.max(purple.context.from, parent.context.from);
   const through = Math.min(purple.context.through, parent.context.through);
-  const baseline = simulateGreenRetest(parent.rows, { ...parent.context, from, through });
+  const parentContext = { ...parent.context, from, through };
+  const archivedThrough = archive ? Math.min(purpleHistory.context.through, atrPurpleHistory.context.through) : undefined;
+  const baseline = resumeAfterArchivedGaps(simulateGreenRetest(parent.rows, parentContext), parentContext, parent.rows, archivedThrough);
   const verifiedThrough = baseline.incompleteAt ?? through;
   if (verifiedThrough <= from + HOUR) throw new Error('ATR Purple + needs verified ATR Purple replay coverage.');
   const purples = purple.context.signals.filter(signal => signal.closedAt * 1000 > from && signal.closedAt * 1000 < verifiedThrough);
   const atrPurpleCloses = new Set(parent.context.signals.map(signal => signal.closedAt));
   const signals = atrPurplePlusSignals(purples, baseline.trades, atrPurpleCloses);
   const result = buildGreenRetestWithHistory(undefined, { rows: purple.rows,
-    context: { ...purple.context, from, through: verifiedThrough, signals } }, 'atr-purple-plus');
+    context: { ...purple.context, from, through: verifiedThrough, signals } }, 'atr-purple-plus', undefined, archivedThrough);
   return { ...result, historyCoverage: extended ? 'archive-plus-recent' : archive ? 'archive-only' : 'recent-only',
     reconstructedThrough: archive ? Math.min(purpleHistory.context.through, atrPurpleHistory.context.through) : undefined };
 }

@@ -979,6 +979,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
 type GreenRetestResult = ReturnType<typeof buildGreenRetestWithHistory>;
 type GreenRetestCache = { expires: number; retryAt: number; data?: GreenRetestResult; pending?: Promise<GreenRetestResult> };
 const greenRetestCaches = new Map<string, GreenRetestCache>();
+const GREEN_RETEST_CACHE_LIMIT = 8;
 router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;
@@ -1059,6 +1060,11 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       })().then(data => {
         cache.expires = Date.now() + 60_000;
         cache.data = data;
+        // A replay can hold years of dYdX candles; keep the read-only cache bounded.
+        for (const [key, other] of greenRetestCaches) {
+          if (greenRetestCaches.size <= GREEN_RETEST_CACHE_LIMIT) break;
+          if (other !== cache && !other.pending) greenRetestCaches.delete(key);
+        }
         return data;
       }).catch(error => {
         cache.retryAt = Date.now() + 30_000;
@@ -1080,7 +1086,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (!trade) return res.status(404).send({ error: 'Trade not found in this retest.' });
     const from = trade.signalAt - 12 * 3_600_000;
     const through = trade.closedAt === undefined
-      ? summary.incompleteAt ?? summary.through : Math.min(summary.through, trade.closedAt + 9 * 3_600_000);
+      ? summary.tradeInterruptions.find(row => row.tradeId === id)?.at ?? summary.incompleteAt ?? summary.through
+      : Math.min(summary.through, trade.closedAt + 9 * 3_600_000);
     return res.send({ trade, candles: candles.filter(row => row.time * 1000 >= from && row.time * 1000 < through), ...summary });
   } catch {
     return res.status(503).send({ error: `${market} ${mode} retest temporarily unavailable.` });

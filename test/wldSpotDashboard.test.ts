@@ -31,9 +31,9 @@ test('WLD routes and feeds use their own native Spot market', () => {
 
 test.each(['green', 'purple', 'atr', 'atr-purple'] as RetestMode[])('%s WLD retest reaches its archive end', mode => {
   const history = readRetestHistory(market, mode)!;
-  expect(history.context.from).toBe(Date.UTC(2025, 10, 21, 12));
+  expect(history.context.from).toBe(Date.UTC(2023, 11, 1, 16));
   const result = buildGreenRetestWithHistory(history, undefined, mode);
-  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 0, through: Date.UTC(2026, 10, 20, 7) });
+  expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 28, through: Date.UTC(2026, 10, 20, 7) });
   expect(result.incompleteAt).toBeUndefined();
   expect(result.trades.some(trade => trade.status === 'CLOSED')).toBe(true);
 });

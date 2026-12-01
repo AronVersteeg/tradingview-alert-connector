@@ -13,7 +13,7 @@ import { PURPLE_LINE_SETUPS } from '../src/services/purpleLineSetup';
 
 const { streamCandle } = require('../public/btc-spot-chart/data.js');
 const { readReplay } = require('../public/btc-spot-chart/historical-replay.js');
-const from = Date.UTC(2025, 10, 21, 11), through = Date.UTC(2026, 10, 22, 15);
+const through = Date.UTC(2026, 10, 22, 15);
 
 describe.each([
   ['CRV-USD', 'CRVUSDT', 0.001, 'Crv', openLiquidityV2CrvCollector, openLiquidityV2CrvTradeMonitor,
@@ -49,12 +49,13 @@ describe.each([
     expect(readReplay(file, 'green', symbol).market).toBe(market);
   });
 
-  test.each(['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus'] as const)('%s retest has continuous dYdX coverage', mode => {
+  test.each(['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus'] as const)('%s retest reaches the archive end with explicit dYdX gaps', mode => {
     const history = readRetestHistory(market, mode === 'atr-purple-plus' ? 'purple' : mode)!;
+    const from = market === 'CRV-USD' ? Date.UTC(2023, 11, 1, 15) : Date.UTC(2023, 10, 30, 18);
     expect(history.context.from).toBe(from);
     const result = mode === 'atr-purple-plus' ? buildAtrPurplePlusWithHistory(history, readRetestHistory(market, 'atr-purple'))
       : buildGreenRetestWithHistory(history, undefined, mode, { archive: archivedContinuation(market)?.purple });
-    expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: 0, through });
+    expect(result).toMatchObject({ market, strategy: mode, missingDydxHours: market === 'CRV-USD' ? 60 : 57, through });
     expect(result.incompleteAt).toBeUndefined();
     if (mode === 'green' || mode === 'purple') expect(result.trades.some(trade => trade.status === 'CLOSED')).toBe(true);
   });
