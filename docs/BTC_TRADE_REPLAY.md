@@ -23,7 +23,7 @@ P&L separately, over the same market-specific time range.
 - Entry uses the next dYdX hour open as a fill proxy. Sizing uses the live fractal
   selector and a fixed $15 simulated price-risk budget, capped by distance to
   the body-open stop. It does not model historical collateral, exchange depth,
-  execution latency, fees, funding or tick/size rounding.
+  execution latency, slippage or tick/size rounding.
 - The initial stop is the exact dYdX signal-body open. A later same-direction
   Yellow can tighten only to a usable dYdX fractal known at that close. Stops
   affect following candles only. An existing stop hit inside an hour takes
@@ -35,14 +35,23 @@ P&L separately, over the same market-specific time range.
   the later segment does not assume the previous position survived. A gap
   without later archived candles still stops the retest. Exchange stop
   execution can differ from the simulated OHLC stop hit.
-- Per-trade gross P&L appears in the trade picker and summary. Closed trades
-  use the simulated exit price; an open trade is marked to the last closed
-  dYdX hour in the replay. That value is explicitly unrealized. Incomplete
-  trades show no estimate; no trading fees, funding or slippage are deducted.
-  The amount next to the trade picker sums all available estimates in the
-  list, including unrealized P&L, before those costs. Unknown values are excluded.
+- The trade picker, total and Spot loss markers use estimated net P&L; the
+  selected trade shows gross P&L, fees and funding separately. Both market
+  entry and stop-market exit pay the current dYdX tier-1 taker benchmark
+  (500 ppm = 0.05% of each fill's own USD notional, verified on mainnet).
+  Historical fee schedules, account tiers, rebates and promotions are not
+  reconstructed. An open trade uses the last available dYdX close and includes
+  an estimated exit fee; it is still unrealized. Incomplete trades have no
+  estimate and are excluded from totals.
+- Funding is the actual published market funding rate times the matching
+  dYdX oracle price, times position size and the direction sign. The replay
+  assumes entry just after the opening tick; an exit at the opening gap
+  skips that hour's tick while an intrabar stop includes it. Missing ticks
+  are flagged; partial results include only the available funding. No slippage
+  or liquidation costs are modeled. The ATR Purple+ entry selection remains
+  based on the existing gross-outcome rule; only the displayed P&L changes.
 - The toolbar shows the default budget and accepts a temporary USD budget per
-  trade. Size, initial price risk and P&L scale proportionally in the browser.
+  trade. Size, initial price risk, fees, funding and P&L scale proportionally in the browser.
   This leaves all signal, entry, stop and exit prices unchanged and does not
   touch the live configuration. Clearing the field restores the default.
 
@@ -89,6 +98,12 @@ For older hours without order-book mids, the indexer's trade OHLC is usable
 only when it recorded a real trade; an unpriced hour is not a flat candle.
 The one verified Binance Spot maintenance gap is only accepted in pre-signal
 warmup; dates with missing Spot data cannot produce historical signals.
+
+The bundled funding sidecars are built offline from the public
+[dYdX Indexer historical funding endpoint](https://docs.dydx.exchange/api_integration-clients/indexer_client).
+Run `node -r ts-node/register/transpile-only scripts/build-retest-funding.ts <staging-dir> [last-hour-utc]`
+to refresh the data. The retest does not make additional live funding requests
+on Render; funding after the last bundled hour is explicitly partial.
 
 ## Legacy Protected Account Replay API
 

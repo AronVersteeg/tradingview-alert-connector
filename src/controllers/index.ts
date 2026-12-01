@@ -15,7 +15,8 @@ import {
   fetchDydxHourlyCandlesForMarket
 } from '../services/decentraderGapMonitor';
 import { retestFractalRows } from '../research/greenRetest';
-import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, closedRetestLossSignalTimes, readRetestHistory, recentAtrRetest } from '../research/greenRetestHistory';
+import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, readRetestHistory, recentAtrRetest } from '../research/greenRetestHistory';
+import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
 import { archivedContinuation, canBridgeContinuation, greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
@@ -1073,16 +1074,22 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       await cache.pending;
     }
     const { candles, trades, atrMarkers, spotMarkers, ...coverage } = cache.data!;
+    const funding = readRetestFunding(market);
+    const settled = trades.map(trade => ({ ...trade, costs: estimateRetestCosts(trade, funding) }));
+    const losses = new Set(settled.filter(trade => trade.status === 'CLOSED' && trade.costs && trade.costs.netPnlUsd < 0)
+      .map(trade => trade.signalAt / 1000));
     if (view === 'trade-markers') return res.send({ market, strategy: mode, from: coverage.from,
       through: coverage.through, incompleteAt: coverage.incompleteAt, symbol: PURPLE_LINE_SETUPS[market].symbol,
-      venue: 'Binance Spot', interval: '1h', markers: spotMarkers });
+      venue: 'Binance Spot', interval: '1h', markers: spotMarkers.map(marker => ({ ...marker, loss: losses.has(marker.time) })) });
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
-      lossTimes: closedRetestLossSignalTimes(trades), ...(view === 'markers' && { markers: atrMarkers ?? [] }) });
-    const summary = { ...coverage, tradeCount: trades.length };
-    if (!id) return res.send({ trades: trades.map(({ id, direction, openedAt, status, grossPnl, markToMarket }) =>
-      ({ id, direction, openedAt, status, grossPnl, markToMarket })), ...summary });
-    const trade = trades.find(row => row.id === id);
+      lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });
+    const summary = { ...coverage, tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
+      fundingThrough: funding?.lastHour,
+      partialFundingTrades: settled.filter(trade => trade.costs && trade.costs.missingFundingHours > 0).length } };
+    if (!id) return res.send({ trades: settled.map(({ id, direction, openedAt, status, grossPnl, markToMarket, costs }) =>
+      ({ id, direction, openedAt, status, grossPnl, markToMarket, costs })), ...summary });
+    const trade = settled.find(row => row.id === id);
     if (!trade) return res.status(404).send({ error: 'Trade not found in this retest.' });
     const from = trade.signalAt - 12 * 3_600_000;
     const through = trade.closedAt === undefined

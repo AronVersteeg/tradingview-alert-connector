@@ -42,6 +42,7 @@ async function run() {
       let listed = trades;
       let reads = 0;
       let replyMarket = market;
+      let costModel;
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -56,8 +57,8 @@ async function run() {
           assert(['green', 'purple', 'atr-purple-plus'].includes(strategy));
           const sourceTrades = strategy === 'atr-purple-plus' ? [purplePlusTrade] : strategy === 'purple' ? [purpleTrade] : listed;
           return route.fulfill({ json: url.searchParams.has('id')
-            ? { trade: sourceTrades.find(row => row.id === url.searchParams.get('id')), candles: capsules, ...coverage, market: replyMarket, strategy }
-            : { trades: sourceTrades, ...coverage, market: replyMarket, strategy } });
+            ? { trade: sourceTrades.find(row => row.id === url.searchParams.get('id')), candles: capsules, ...coverage, market: replyMarket, strategy, costModel }
+            : { trades: sourceTrades, ...coverage, market: replyMarket, strategy, costModel } });
         }
         if (url.pathname.startsWith('/assets/btc-spot-chart/')) {
           const file = path.join('public', url.pathname.replace('/assets/', ''));
@@ -173,8 +174,28 @@ async function run() {
         await page.locator('#btcReplayStatus').getByText(`Onverwachte markt of strategie in de ${asset} Green-retest.`).waitFor();
         assert(await page.locator('#btcReplayTradePicker').isHidden());
       }
+      replyMarket = market;
+      costModel = { takerFeeRate: .0005, partialFundingTrades: 1 };
+      listed = [incomplete, { ...open, costs: { entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: .5, netPnlUsd: -6,
+        fundingHours: 3, missingFundingHours: 1, exitFeeEstimated: true } }, { ...trade, costs: {
+        entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: -1, netPnlUsd: 10,
+        fundingHours: 4, missingFundingHours: 0, exitFeeEstimated: false } }];
+      await page.locator('#btcReplayLoad').click();
+      await page.locator('#btcReplaySummary').getByText('Geschatte netto P&L').waitFor();
+      await risk.fill('');
+      assert.match(await total.textContent(), /\$\s?\+4,00/);
+      assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /\$\s?\+10,00/);
+      assert.match(await page.locator('#btcReplayStatus').textContent(), /0,05%?\s?%? taker per fill.*Funding onvolledig bij 1/);
+      const costs = page.locator('#btcReplaySummary');
+      assert.match(await costs.textContent(), /Bruto P&L.*Takerfees.*Funding/);
+      await risk.fill('30');
+      assert.match(await total.textContent(), /\$\s?\+8,00/);
+      await page.locator('#btcReplayTrade').selectOption(open.id);
+      await costs.getByText('Funding (onvolledig)', { exact: true }).waitFor();
+      assert.match(await costs.textContent(), /Ongerealiseerd.*geschatte uitstapfee/);
+      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
       assert.deepEqual(errors, []);
-      console.log(`${asset} Green retest ${viewport.width}px: chart, P&L, risk, market identity and scrub/play passed.`);
+      console.log(`${asset} Green retest ${viewport.width}px: chart, net P&L, funding, risk, identity and scrub/play passed.`);
       await page.goto('https://btc-replay.test/decentrader/map?source=open-v2-gold');
       assert(await page.locator('#btcTradeReplay').isHidden());
       await page.close();

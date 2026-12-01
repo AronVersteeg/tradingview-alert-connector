@@ -21,6 +21,7 @@ function init(market) {
   const priceDigits = asset === 'BTC' ? 2 : 4;
   const price = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: priceDigits });
   const pnlMoney = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', signDisplay: 'exceptZero' });
+  const feePercent = new Intl.NumberFormat('nl-NL', { style: 'percent', maximumFractionDigits: 3 });
   const quantity = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 6 });
   const hourMs = 3_600_000;
   let chart, candles, entryPoint, exitPoint, stops, fractalMarkers, annotations, snapshot, timer, nonce = 0;
@@ -171,6 +172,12 @@ function init(market) {
   }
 
   function pnl(trade) {
+    if (Number.isFinite(trade.costs?.netPnlUsd)) {
+      const { costs } = trade;
+      const note = costs.exitFeeEstimated ? 'Ongerealiseerd · inclusief geschatte uitstapfee' : 'Gesloten in de retest';
+      return { label: 'Geschatte netto P&L', value: costs.netPnlUsd * riskFactor,
+        note: costs.missingFundingHours ? `${note} · funding onvolledig` : note };
+    }
     if (trade.status === 'CLOSED' && Number.isFinite(trade.grossPnl)) {
       return { label: 'Geschatte bruto P&L', value: trade.grossPnl * riskFactor, note: 'Gesloten in de retest' };
     }
@@ -178,13 +185,23 @@ function init(market) {
       return { label: 'Ongerealiseerde bruto P&L', value: trade.markToMarket.grossPnl * riskFactor,
         note: `dYdX-close ${date.format(trade.markToMarket.at)} @ $${price.format(trade.markToMarket.price)}` };
     }
-    return { label: 'Geschatte bruto P&L', note: 'Onbekend' };
+    return { label: list?.costModel ? 'Geschatte netto P&L' : 'Geschatte bruto P&L', note: 'Onbekend' };
   }
 
   function tradeSummary(trade) {
     const estimate = pnl(trade);
+    const gross = trade.grossPnl ?? trade.markToMarket?.grossPnl;
+    const costs = trade.costs;
+    const formatPnl = value => pnlMoney.format(value * riskFactor);
     const entries = [
       [estimate.label, estimate.value === undefined ? '—' : pnlMoney.format(estimate.value), estimate.note],
+      ...(costs ? [
+        ['Bruto P&L', formatPnl(gross)],
+        [costs.exitFeeEstimated ? 'Takerfees (incl. geschatte exit)' : 'Takerfees', formatPnl(-costs.entryFeeUsd - costs.exitFeeUsd)],
+        [costs.missingFundingHours ? 'Funding (onvolledig)' : 'Funding',
+          costs.fundingHours > 0 && costs.missingFundingHours === costs.fundingHours ? 'Onbekend'
+            : formatPnl(costs.fundingPnlUsd)]
+      ] : []),
       ['Begin', `${trade.direction.toUpperCase()} · ${date.format(trade.openedAt)} · $${price.format(trade.entryPrice)}`],
       ['Gebroken gaprand', '$' + price.format(trade.gapEdge)],
       ...(trade.dailyLevels?.length ? [['Gebroken Daily (Spot)', trade.dailyLevels.map(value => '$' + price.format(value)).join(' / ')]] : []),
@@ -258,11 +275,13 @@ function init(market) {
 
   function tradeStatus(data) {
     status.textContent = [
-      `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget · vóór kosten`,
+      `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
+      data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
       coverageText(data),
       Number.isInteger(data.tradeCount) ? `${data.tradeCount} gesimuleerde trades` : '',
       data.missingDydxHours > 0 ? `${data.missingDydxHours} dYdX-uren ontbreken` : '',
       data.tradeInterruptions?.length > 0 ? `${data.tradeInterruptions.length} onderbroken door datagaten · zonder P&L` : '',
+      data.costModel?.partialFundingTrades > 0 ? `Funding onvolledig bij ${data.costModel.partialFundingTrades} trades` : '',
       Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
         ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : ''
     ].filter(Boolean).join(' | ');
@@ -289,7 +308,7 @@ function init(market) {
     else testRisk.removeAttribute('aria-describedby');
     riskError.hidden = !invalid;
     riskBudget = valid ? custom : list.riskBudgetUsd;
-    // The retest has no size-dependent gates or costs, so size and P&L scale together.
+    // Notional-based fees and funding scale with the simulated position size.
     riskFactor = riskBudget / list.riskBudgetUsd;
 
     let total = 0, known = 0;
@@ -300,7 +319,10 @@ function init(market) {
       select.options[index].textContent = `${value === undefined ? 'P&L —' : pnlMoney.format(value)} | ${state} | ${trade.direction.toUpperCase()} | ${date.format(trade.openedAt)}`;
     });
     const amount = known ? pnlMoney.format(total) : '\u2014';
-    const description = 'Totaalresultaat van de retest, v\u00f3\u00f3r kosten, inclusief bekende ongerealiseerde P&L.' +
+    const description = (list.costModel
+      ? 'Geschat totaal na takerfees en beschikbare funding, inclusief bekende ongerealiseerde P&L.'
+      : 'Totaalresultaat van de retest, v\u00f3\u00f3r kosten, inclusief bekende ongerealiseerde P&L.') +
+      (list.costModel?.partialFundingTrades ? ` Funding onvolledig bij ${list.costModel.partialFundingTrades} trades.` : '') +
       (known < list.trades.length ? ` ${list.trades.length - known} zonder P&L niet meegeteld.` : '');
     totalPnl.value = amount;
     totalPnl.dataset.result = !known || amount === pnlMoney.format(0) ? 'flat' : total > 0 ? 'gain' : 'loss';
@@ -324,7 +346,7 @@ function init(market) {
       const data = await read();
       if (request !== nonce) return;
       if (!Number.isFinite(data.riskBudgetUsd) || data.riskBudgetUsd <= 0) throw new Error('Standaardrisico van de retest ontbreekt.');
-      list = { riskBudgetUsd: data.riskBudgetUsd, trades: data.trades.slice().reverse() };
+      list = { riskBudgetUsd: data.riskBudgetUsd, costModel: data.costModel, trades: data.trades.slice().reverse() };
       select.replaceChildren(...list.trades.map(trade => {
         const option = document.createElement('option');
         option.value = trade.id;
