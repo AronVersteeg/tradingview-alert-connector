@@ -174,6 +174,7 @@
 .btc-replay-controls button, .btc-replay-controls select, #btcReplayToken { min-width: 0; max-width: 100%; min-height: 34px; padding: 4px 9px; color: #e0e6f0; background: #1c2531; border: 1px solid #35435a; border-radius: 4px; font: inherit; }
 .btc-replay-controls button { cursor: pointer; }
 .btc-replay-controls button:disabled { opacity: .65; cursor: progress; }
+.btc-replay-year { width: 110px; }
 .btc-replay-strategy { display: inline-flex; align-items: stretch; margin: 0; padding: 0; min-width: 0; border: 1px solid #35435a; border-radius: 4px; background: #141a23; }
 .btc-replay-strategy label { position: relative; cursor: pointer; }
 .btc-replay-strategy input { position: absolute; width: 1px; height: 1px; opacity: 0; }

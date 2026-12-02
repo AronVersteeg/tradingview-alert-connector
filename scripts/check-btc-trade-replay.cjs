@@ -21,6 +21,12 @@ const open = { ...trade, id: String(hour(8)), status: 'OPEN', openedAt: hour(8),
   closedAt: undefined, exitPrice: undefined, grossPnl: undefined,
   markToMarket: { at: hour(42), price: 82000, grossPnl: -2.5 } };
 const incomplete = { ...open, id: String(hour(3)), status: 'INCOMPLETE', markToMarket: undefined };
+const rollover = {
+  ...trade, id: String(Date.UTC(2024, 11, 31, 22)), openedAt: Date.UTC(2024, 11, 31, 22),
+  closedAt: Date.UTC(2024, 11, 31, 23), signalAt: Date.UTC(2024, 11, 31, 21), grossPnl: -1,
+  stops: [{ at: Date.UTC(2024, 11, 31, 22), price: trade.initialStop }], yellows: [],
+  costs: { entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: 0, netPnlUsd: -5, fundingHours: 1, missingFundingHours: 0, exitFeeEstimated: false }
+};
 const trades = [incomplete, open, trade];
 const purpleTrade = { ...trade, id: String(hour(12)), openedAt: hour(12), grossPnl: -7.5, dailyLevels: [82000] };
 const purplePlusTrade = { ...purpleTrade, grossPnl: 4.5 };
@@ -193,6 +199,38 @@ async function run() {
       await page.locator('#btcReplayTrade').selectOption(open.id);
       await costs.getByText('Funding (onvolledig)', { exact: true }).waitFor();
       assert.match(await costs.textContent(), /Ongerealiseerd.*geschatte uitstapfee/);
+      listed = [rollover, ...listed];
+      await page.locator('#btcReplayLoad').click();
+      const year = page.locator('#btcReplayYear');
+      await year.waitFor();
+      assert.deepEqual(await year.locator('option').allTextContents(), ['Alle jaren', '2026', '2025', '2024', '2023']);
+      const listReads = reads;
+      await year.selectOption('2025');
+      const select = page.locator('#btcReplayTrade');
+      assert.equal(await select.inputValue(), rollover.id);
+      assert.match(await select.locator('option:checked').textContent(), /01-01-2025/);
+      await page.locator('#btcReplayStatus').getByText(/2025: 1 gesloten trade/).waitFor();
+      assert.match(await total.textContent(), /\$\s?[-\u2212]10,00/u);
+      assert.match(await total.getAttribute('aria-label'), /gesloten P&L in 2025.*na takerfees/);
+      assert.equal(reads, listReads + 1);
+      const beforeEmpty = reads;
+      await year.selectOption('2024');
+      assert(await select.isHidden());
+      assert(await host.isHidden());
+      assert.match(await total.textContent(), /\$\s?0,00/);
+      assert.equal(reads, beforeEmpty);
+      await year.selectOption('2026');
+      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
+      assert.equal(await select.inputValue(), trade.id);
+      assert.match(await total.textContent(), /\$\s?\+20,00/);
+      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="purple"]') }).click();
+      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
+      assert.equal(await year.inputValue(), '2026');
+      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="green"]') }).click();
+      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
+      await year.selectOption('');
+      assert.equal(await select.locator('option').count(), 4);
+      assert.match(await total.textContent(), /\$\s?[-\u2212]2,00/u);
       assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
       assert.deepEqual(errors, []);
       console.log(`${asset} Green retest ${viewport.width}px: chart, net P&L, funding, risk, identity and scrub/play passed.`);

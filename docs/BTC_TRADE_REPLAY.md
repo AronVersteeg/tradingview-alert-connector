@@ -43,6 +43,11 @@ P&L separately, over the same market-specific time range.
   reconstructed. An open trade uses the last available dYdX close and includes
   an estimated exit fee; it is still unrealized. Incomplete trades have no
   estimate and are excluded from totals.
+- The year filter shows closed trades by the exit candle's year in
+  Europe/Amsterdam. Its P&L total excludes open positions, matching the
+  realized annual figures. “All years” retains the existing retest view,
+  including the estimated open result when available. Filtering never reruns
+  a strategy or resets simulated positions at year-end.
 - Funding is the actual published market funding rate times the matching
   dYdX oracle price, times position size and the direction sign. The replay
   assumes entry just after the opening tick; an exit at the opening gap

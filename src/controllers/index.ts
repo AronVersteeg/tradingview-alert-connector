@@ -1087,8 +1087,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     const summary = { ...coverage, tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
       fundingThrough: funding?.lastHour,
       partialFundingTrades: settled.filter(trade => trade.costs && trade.costs.missingFundingHours > 0).length } };
-    if (!id) return res.send({ trades: settled.map(({ id, direction, openedAt, status, grossPnl, markToMarket, costs }) =>
-      ({ id, direction, openedAt, status, grossPnl, markToMarket, costs })), ...summary });
+    if (!id) return res.send({ trades: settled.map(({ id, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
+      ({ id, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs })), ...summary });
     const trade = settled.find(row => row.id === id);
     if (!trade) return res.status(404).send({ error: 'Trade not found in this retest.' });
     const from = trade.signalAt - 12 * 3_600_000;
