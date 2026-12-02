@@ -71,6 +71,7 @@ import { shadowFractalMonitor } from '../services/shadowFractalMonitor';
 import { binanceCooldownHttpResponse, binanceHttpStatus } from '../services/binanceHttp';
 import { binanceHourlyCloseFeed } from '../services/binanceHourlyCloseFeed';
 import { btcSpotChartRouter } from './btcSpotChart';
+import { comboRetestRouter } from './comboRetest';
 import { createBtcGapProjectionHistoryRouter } from './btcGapProjectionHistory';
 import { BtcGapProjectionRecovery } from '../services/btcGapProjectionRecovery';
 import { binanceMonthlyFractalsRouter } from './binanceMonthlyFractals';
@@ -1000,6 +1001,8 @@ router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
     return res.status(503).send({ error: `${market} Green direction history temporarily unavailable.` });
   }
 });
+
+router.use(comboRetestRouter);
 
 router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-retest'], async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

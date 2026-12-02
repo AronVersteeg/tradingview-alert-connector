@@ -186,9 +186,17 @@
 .btc-replay-strategy input[value="atr"]:checked + span { color: #b9e6c8; background: #1c452f; }
 .btc-replay-strategy input[value="atr-purple"]:checked + span { color: #ffd6e8; background: #522c43; }
 .btc-replay-strategy input[value="atr-purple-plus"]:checked + span { color: #dce8ff; background: #29477b; }
+.btc-replay-strategy input[value="combo"]:checked + span { color: #f4dca7; background: #403624; }
+.btc-replay-combo { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; width: min(100%, 410px); min-width: 0; color: #a9b6c8; font-size: 12px; }
+.btc-replay-combo input { box-sizing: border-box; flex: 1 1 220px; width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px; color: #e0e6f0; background: #1c2531; border: 1px solid #35435a; border-radius: 4px; font-size: 16px; }
+.btc-replay-combo input[aria-invalid="true"] { border-color: #e9798a; }
 @media (max-width: 480px) {
-  .btc-replay-strategy { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+  .btc-replay-strategy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .btc-replay-strategy span { min-width: 0; height: 100%; padding-inline: 4px; text-align: center; }
+  .btc-replay-strategy label:nth-child(4) { border-inline-start: 0; }
+  .btc-replay-strategy label:nth-child(n+4) { border-top: 1px solid #35435a; }
+  .btc-trade-replay[data-strategy="combo"] .btc-replay-picker { flex: 1 1 100%; flex-wrap: wrap; }
+  .btc-trade-replay[data-strategy="combo"] .btc-replay-picker select { flex: 1 1 100%; }
 }
 .btc-replay-picker { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .btc-replay-total-pnl { display: inline-flex; align-items: center; flex: none; box-sizing: border-box; min-height: 34px; padding: 4px 9px; border: 1px solid #35435a; border-radius: 4px; color: #e0e6f0; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -8,6 +8,7 @@ function init(market) {
   root.hidden = false;
   const el = id => document.getElementById(`btcReplay${id}`);
   const title = el('Title'), strategySwitch = el('Strategy');
+  const combo = el('Combo'), comboControls = el('ComboControls');
   const load = el('Load'), year = el('Year'), select = el('Trade'), summary = el('Summary'), events = el('Events');
   select.setAttribute('aria-label', `Gesimuleerde ${asset}-trade`);
   const picker = el('TradePicker'), totalPnl = el('TotalPnl');
@@ -30,13 +31,22 @@ function init(market) {
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
-    'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' } };
+    'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' } };
+  const comboPresets = {
+    BTC: 'atr-purple-plus,atr-purple,atr', ZEC: 'atr-purple,green,atr-purple-plus',
+    ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
+    IMX: 'atr,green', ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
+  };
+  combo.value = comboPresets[asset];
   const strategyName = () => strategies[strategy].name;
-  const entryColor = () => strategies[strategy].color;
+  const entryStyle = trade => strategies[trade?.entryMode ?? strategy] ?? strategies[strategy];
+  const entryLegend = legend.querySelector('.btc-replay-entry');
   function showStrategy() {
     root.dataset.strategy = strategy;
     title.textContent = `${asset} ${strategyName()} Retest`;
-    legend.querySelector('.btc-replay-entry').textContent = `${strategyName()}-entry`;
+    comboControls.hidden = strategy !== 'combo';
+    entryLegend.style.removeProperty('color');
+    entryLegend.textContent = `${strategyName()}-entry`;
   }
   showStrategy();
 
@@ -44,11 +54,23 @@ function init(market) {
     const selectedStrategy = strategy;
     const label = strategyName();
     const query = new URLSearchParams({ market, strategy: selectedStrategy });
+    let modes;
+    if (selectedStrategy === 'combo') {
+      modes = id && list ? list.modes : combo.value.split(',').map(mode => mode.trim().toLowerCase());
+      const valid = modes.length >= 2 && new Set(modes).size === modes.length &&
+        modes.every(mode => mode !== 'combo' && Object.hasOwn(strategies, mode)) &&
+        (!modes.includes('atr-purple-plus') || modes.includes('atr-purple'));
+      if (!id) combo.setAttribute('aria-invalid', String(!valid));
+      if (!valid) throw new Error('Gebruik minimaal twee verschillende modi. ATR Purple+ vereist ook ATR Purple.');
+      query.set('modes', modes.join(','));
+    }
     if (id) query.set('id', id);
-    const response = await fetch(`/open-liquidity/v2/green-retest?${query}`, { cache: 'no-store' });
+    const endpoint = selectedStrategy === 'combo' ? 'combo-retest' : 'green-retest';
+    const response = await fetch(`/open-liquidity/v2/${endpoint}?${query}`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`${asset} ${label}-retest tijdelijk niet beschikbaar.`);
     const data = await response.json();
-    if (data.market !== market || data.strategy !== selectedStrategy) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
+    if (data.market !== market || data.strategy !== selectedStrategy ||
+      modes && data.modes?.join(',') !== modes.join(',')) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
     return data;
   }
 
@@ -132,13 +154,15 @@ function init(market) {
     const candleTime = at => Math.floor(at / hourMs) * 3600;
     const point = (at, value) => Number.isFinite(at) && Number.isFinite(value) && at < through && times.has(candleTime(at))
       ? [{ time: candleTime(at), value }] : [];
-    const color = strategy === 'green' ? '#58ce92' : entryColor();
+    const trade = snapshot.trade;
+    const entryMode = trade.entryMode ?? strategy;
+    const entryColor = entryStyle(trade).color;
+    const color = entryMode === 'green' ? '#58ce92' : entryColor;
     candles.setData([...shown.map(row => row.time === candleTime(snapshot.trade.signalAt)
       ? { ...row, color, wickColor: color } : row), { time: through / 1000 }]);
-    entryPoint.applyOptions({ color: entryColor() });
+    entryPoint.applyOptions({ color: entryColor });
     entryPoint.setData(point(snapshot.trade.openedAt, snapshot.trade.entryPrice));
     exitPoint.setData(point(snapshot.trade.closedAt, snapshot.trade.exitPrice));
-    const trade = snapshot.trade;
     const path = new Map();
     for (const stop of trade.stops) {
       for (const row of point(stop.at, stop.price)) path.set(row.time, row);
@@ -153,7 +177,7 @@ function init(market) {
       position: row.type === 'HIGH' ? 'aboveBar' : 'belowBar', color: '#a9b6c8',
       shape: row.type === 'HIGH' ? 'arrowDown' : 'arrowUp', size: .55 })));
     annotations.labels = [
-      { at: trade.openedAt, label: 'E', color: entryColor() },
+      { at: trade.openedAt, label: 'E', color: entryColor },
       ...trade.yellows.map((row, index) => ({ at: row.at, label: 'Y' + (index + 1), color: '#f3d25c' })),
       ...(trade.closedAt === undefined ? [] : [{ at: trade.closedAt, label: 'X', color: '#eea9ce' }])
     ].filter(row => row.at < through || row.at === through && row.label.startsWith('Y')).sort((a, b) => a.at - b.at);
@@ -204,6 +228,7 @@ function init(market) {
             : formatPnl(costs.fundingPnlUsd)]
       ] : []),
       ['Begin', `${trade.direction.toUpperCase()} · ${date.format(trade.openedAt)} · $${price.format(trade.entryPrice)}`],
+      ...(trade.entryMode ? [['Entrystrategie', entryStyle(trade).name]] : []),
       ['Gebroken gaprand', '$' + price.format(trade.gapEdge)],
       ...(trade.dailyLevels?.length ? [['Gebroken Daily (Spot)', trade.dailyLevels.map(value => '$' + price.format(value)).join(' / ')]] : []),
       ['Sizing-SL', '$' + price.format(trade.sizingStop)],
@@ -232,7 +257,7 @@ function init(market) {
   function details(trade) {
     tradeSummary(trade);
     const steps = [
-      [trade.openedAt, 'E', `${strategyName()}-entry · initiële SL op de dYdX-open van ${date.format(trade.signalAt)}`],
+      [trade.openedAt, 'E', `${entryStyle(trade).name}-entry · initiële SL op de dYdX-open van ${date.format(trade.signalAt)}`],
       ...trade.yellows.map((row, index) => [row.at, 'Y' + (index + 1),
         (row.result === 'TIGHTENED' ? `SL naar $${price.format(row.stop)}` : `SL blijft $${price.format(row.stop)}`) +
         (row.fractal ? ` · pivot ${date.format(row.fractal.at)}, bevestigd ${date.format(row.fractal.confirmedAt)}` : '')]),
@@ -259,6 +284,10 @@ function init(market) {
       if (request !== nonce) return;
       snapshot = data;
       const { trade } = data;
+      if (trade.entryMode) {
+        entryLegend.textContent = `Entry: ${entryStyle(trade).name}`;
+        entryLegend.style.color = trade.entryMode === 'atr-purple-plus' ? '#81a9fa' : entryStyle(trade).color;
+      }
       tradeStatus(data);
       details(trade);
       summary.hidden = events.hidden = false;
@@ -280,6 +309,7 @@ function init(market) {
       : data.costModel?.partialFundingTrades;
     const coverage = coverageText(data);
     status.textContent = [
+      data.strategy === 'combo' ? `Excel-archief: ${data.modes.join(',')} · totaal van gesloten trades` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
       data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
       filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',
@@ -290,7 +320,7 @@ function init(market) {
       data.tradeInterruptions?.length > 0
         ? `${filtered ? 'Volledig retestvenster: ' : ''}${data.tradeInterruptions.length} onderbroken door datagaten · zonder P&L` : '',
       partialFunding > 0 ? `Funding onvolledig bij ${partialFunding} trades` : '',
-      !filtered && Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
+      data.strategy !== 'combo' && !filtered && Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
         ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : ''
     ].filter(Boolean).join(' | ');
   }
@@ -320,22 +350,29 @@ function init(market) {
     riskFactor = riskBudget / list.riskBudgetUsd;
 
     let total = 0, known = 0;
+    const closedOnly = list.strategy === 'combo' || Boolean(year.value);
+    let included = 0;
     list.visible.forEach((trade, index) => {
       const state = trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
       const { value } = pnl(trade);
-      if (value !== undefined) { total += value; known++; }
+      if (!closedOnly || trade.status === 'CLOSED') {
+        included++;
+        if (value !== undefined) { total += value; known++; }
+      }
       const displayedAt = year.value ? trade.closedAt : trade.openedAt;
-      select.options[index].textContent = `${value === undefined ? 'P&L —' : pnlMoney.format(value)} | ${state} | ${trade.direction.toUpperCase()} | ${date.format(displayedAt)}`;
+      const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
+      const stateLabel = trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
+      select.options[index].textContent = `${value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode} | ${date.format(displayedAt)}`;
     });
-    const showTotal = known > 0 || Boolean(year.value && list.visible.length === 0);
+    const showTotal = known > 0 || closedOnly && included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';
     const basis = list.costModel ? 'na takerfees en beschikbare funding' : 'vóór kosten';
     const partialFunding = year.value ? list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length
       : list.costModel?.partialFundingTrades;
-    const description = (year.value ? `Geschatte gesloten P&L in ${year.value}, ${basis}.`
+    const description = (closedOnly ? `Geschatte gesloten P&L${year.value ? ' in ' + year.value : ''}, ${basis}.`
       : `Geschat totaal ${basis}, inclusief bekende ongerealiseerde P&L.`) +
       (partialFunding ? ` Funding onvolledig bij ${partialFunding} trades.` : '') +
-      (known < list.visible.length ? ` ${list.visible.length - known} zonder P&L niet meegeteld.` : '');
+      (known < included ? ` ${included - known} zonder P&L niet meegeteld.` : '');
     totalPnl.value = amount;
     totalPnl.dataset.result = !known || amount === pnlMoney.format(0) ? 'flat' : total > 0 ? 'gain' : 'loss';
     totalPnl.title = description;
@@ -366,7 +403,7 @@ function init(market) {
     select.replaceChildren(...list.visible.map(trade => new Option('', trade.id)));
     if (list.visible.some(trade => trade.id === previous)) select.value = previous;
     select.hidden = !list.visible.length;
-    picker.hidden = !year.value && !list.visible.length;
+    picker.hidden = list.strategy !== 'combo' && !year.value && !list.visible.length;
     if (!list.visible.length) {
       ++nonce;
       pause();
@@ -403,6 +440,12 @@ function init(market) {
   }
 
   load.addEventListener('click', showList);
+  combo.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && strategy === 'combo') {
+      event.preventDefault();
+      showList();
+    }
+  });
   strategySwitch.addEventListener('change', event => {
     if (!Object.hasOwn(strategies, event.target.value) || strategy === event.target.value) return;
     strategy = event.target.value;

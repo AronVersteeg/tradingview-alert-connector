@@ -452,6 +452,7 @@ export type FractalStopOptions = {
   fractalDelay?: number;
   enforceMinDistance?: boolean;
   missingReason?: string;
+  parameters?: { window: number; lookback: number; bufferPct: number; minDistancePct: number; maxDistancePct: number };
 };
 
 export type DecentraderTradeExecutor = {
@@ -4506,8 +4507,8 @@ function latestValidFractal(
       rows,
       frameIndex,
       kind,
-      decentraderSlFractalWindow(),
-      decentraderSlLookbackBars()
+      options.parameters?.window ?? decentraderSlFractalWindow(),
+      options.parameters?.lookback ?? decentraderSlLookbackBars()
     )
   );
 
@@ -4536,8 +4537,8 @@ function newerValidFractalCount(
     rows,
     frameIndex,
     kind,
-    decentraderSlFractalWindow(),
-    decentraderSlLookbackBars()
+    options.parameters?.window ?? decentraderSlFractalWindow(),
+    options.parameters?.lookback ?? decentraderSlLookbackBars()
   )
     .filter((fractal) => {
       const fractalTimestampMs = utcTimestampMs(fractal.timestamp);
@@ -4590,8 +4591,8 @@ export function buildFractalStop(
   entryPrice: number,
   options: FractalStopOptions = {}
 ): FractalStop {
-  const minDistancePct = decentraderSlMinDistancePct();
-  const maxDistancePct = decentraderSlMaxDistancePct();
+  const minDistancePct = options.parameters?.minDistancePct ?? decentraderSlMinDistancePct();
+  const maxDistancePct = options.parameters?.maxDistancePct ?? decentraderSlMaxDistancePct();
   const fractal = latestValidFractal(rows, frameIndex, direction, entryPrice, options);
   const newerFractalCount = newerValidFractalCount(
     rows,
@@ -4617,7 +4618,7 @@ export function buildFractalStop(
   }
 
   const wickGuard = wickGuardForFractal(rows, fractal, direction);
-  const buffer = wickGuard.price * decentraderSlBufferPct();
+  const buffer = wickGuard.price * (options.parameters?.bufferPct ?? decentraderSlBufferPct());
   let price = direction === 'long'
     ? wickGuard.price - buffer
     : wickGuard.price + buffer;
