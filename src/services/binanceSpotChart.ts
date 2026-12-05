@@ -52,19 +52,25 @@ export class BinanceSpotChartFeed {
   private pending = new Map<number, Promise<SpotChartPage>>();
 
   async page(before?: number): Promise<SpotChartPage> {
-    if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0 || before > Date.now())) {
+    const now = Date.now();
+    if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0 || before > now)) {
       throw new Error('before must be a past Unix timestamp in milliseconds.');
     }
     const endTime = before === undefined ? undefined : Math.floor(before / HOUR_MS) * HOUR_MS - 1;
-    const key = endTime ?? 0;
+    // At an hour boundary neither a cached page nor its old in-flight read proves the new close.
+    const key = endTime ?? -Math.floor(now / HOUR_MS);
+    for (const [oldKey, old] of this.cache) {
+      if (old.expiresAt <= now || (endTime === undefined && oldKey < 0 && oldKey !== key)) this.cache.delete(oldKey);
+    }
     const cached = this.cache.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached.page;
+    if (cached) return cached.page;
     const pending = this.pending.get(key);
     if (pending) return pending;
     if (this.pending.size >= MAX_CACHE_PAGES) throw new Error('Chart history is busy; retry shortly.');
     const run = this.fetch(endTime).then((page) => {
+      if (endTime === undefined && key !== -Math.floor(Date.now() / HOUR_MS)) return page;
       this.cache.delete(key);
-      this.cache.set(key, { expiresAt: Date.now() + (key ? 300_000 : 15_000), page });
+      this.cache.set(key, { expiresAt: Date.now() + (endTime === undefined ? 15_000 : 300_000), page });
       while (this.cache.size > MAX_CACHE_PAGES) this.cache.delete(this.cache.keys().next().value);
       return page;
     }).finally(() => this.pending.delete(key));

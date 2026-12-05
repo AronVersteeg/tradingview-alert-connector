@@ -134,7 +134,11 @@ function readKey(url: string, config?: AxiosRequestConfig): string | undefined {
   const parsed = new URL(url);
   if (!['/fapi/v1/klines', '/api/v3/klines', '/futures/data/openInterestHist'].includes(parsed.pathname)) return undefined;
   const params = Object.entries(config?.params || {}).sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify([url, params, config?.responseType]);
+  // Latest Spot chart pages from before the hour cannot satisfy a new close read.
+  const latestSpotHour = parsed.pathname === '/api/v3/klines' && config?.params?.interval === '1h' &&
+    config.params.startTime === undefined && config.params.endTime === undefined
+    ? Math.floor(Date.now() / (60 * MINUTE_MS)) : undefined;
+  return JSON.stringify([url, params, config?.responseType, latestSpotHour]);
 }
 
 function responseData(error: any): any {

@@ -261,6 +261,17 @@ function compactReplicaHistoryInPlace(snapshots: ReplicaSnapshot[]): ReplicaSnap
   return snapshots;
 }
 
+function changedSourceCandles(previous: SpotCandle[] | undefined, current: SpotCandle[]): SpotCandle[] {
+  if (!previous) return current;
+  let i = 0;
+  return current.filter(candle => {
+    while (i < previous.length && previous[i].timestampMs < candle.timestampMs) i++;
+    const old = previous[i];
+    return !old || old.timestampMs !== candle.timestampMs || old.closeTimeMs !== candle.closeTimeMs ||
+      old.open !== candle.open || old.high !== candle.high || old.low !== candle.low || old.close !== candle.close;
+  });
+}
+
 type ActiveBin = {
   side: Side;
   leverage: Leverage;
@@ -845,6 +856,7 @@ export class OpenLiquidityV2ReplicaCollector {
   private persistencePromise: Promise<void> = Promise.resolve();
   private readonly gapArchive = new ReplicaGapArchive();
   private pendingSourceCandles: SpotCandle[] = [];
+  private archivedSourceCandles: SpotCandle[] | undefined;
   private lastRefreshTiming: ReplicaRefreshTiming | undefined;
   private snapshots: ReplicaSnapshot[] = [];
   private loaded = false;
@@ -976,16 +988,26 @@ export class OpenLiquidityV2ReplicaCollector {
     const file = this.historyFile();
     const temporary = `${file}.tmp`;
     const serialized = JSON.stringify(this.snapshots);
-    const sourceArchive = archiveSourceCandles(this.observationArchive(), this.pendingSourceCandles)
-      .catch(() => undefined); // Retained and retried by the archive, never an entry gate.
+    const sourceCandles = this.pendingSourceCandles;
+    const sourceObservedAt = new Date().toISOString();
     const archive = this.gapArchive.append(this.historyDirectory(), {
       market: this.config.market, symbol: this.config.symbol, modelVersion: this.config.modelVersion
     }, this.snapshots).catch((error) => console.error('Public V2 gap observation archive failed; live execution unchanged:', {
       market: this.config.market, error: error instanceof Error ? error.message : String(error)
     }));
     this.persistencePromise = this.persistencePromise.then(async () => {
+      // Only a successful durable write advances the comparison window.
+      const changed = changedSourceCandles(this.archivedSourceCandles, sourceCandles);
+      if (changed.length) {
+        try {
+          await archiveSourceCandles(this.observationArchive(), changed, sourceObservedAt);
+          this.archivedSourceCandles = sourceCandles;
+        } catch {
+          // A failed batch may have partly reached disk; verify the full window next time.
+          this.archivedSourceCandles = undefined;
+        }
+      }
       await archive;
-      await sourceArchive;
       await fs.promises.mkdir(this.historyDirectory(), { recursive: true });
       await fs.promises.writeFile(temporary, serialized);
       await fs.promises.rename(temporary, file);

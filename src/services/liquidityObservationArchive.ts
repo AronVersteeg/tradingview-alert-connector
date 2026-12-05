@@ -261,8 +261,7 @@ export function decentraderObservationArchive(fallbackFile?: string): LiquidityO
 
 export async function archiveSourceCandles(archive: LiquidityObservationArchive, candles: Array<{
   timestampMs: number; closeTimeMs: number; open: number; high: number; low: number; close: number;
-}>): Promise<void> {
-  const observedAt = new Date().toISOString();
+}>, observedAt = new Date().toISOString()): Promise<void> {
   return archive.append('source-candles', candles.map(candle => {
     if (!Number.isSafeInteger(candle.timestampMs) || candle.timestampMs % 3_600_000 || candle.closeTimeMs > Date.now() ||
         candle.closeTimeMs !== candle.timestampMs + 3_600_000 - 1 ||

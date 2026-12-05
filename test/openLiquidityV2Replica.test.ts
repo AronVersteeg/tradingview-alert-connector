@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   buildReplicaSnapshots,
   cohortLevelsForOhlc4,
@@ -9,6 +12,7 @@ import {
   SpotCandle
 } from '../src/services/openLiquidityV2Replica';
 import * as binanceHttp from '../src/services/binanceHttp';
+import * as observationArchive from '../src/services/liquidityObservationArchive';
 import { reconstructReplicaIntrusions } from '../src/services/openLiquidityV2EthTradeMonitor';
 
 function candle(
@@ -216,6 +220,40 @@ describe('Public Perp V2 Binance Spot replica', () => {
     } finally {
       collector.stop();
       jest.useRealTimers();
+    }
+  });
+
+  test('archives only new and corrected source candles after a durable snapshot', async () => {
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'replica-source-candles-'));
+    const collector = new OpenLiquidityV2ReplicaCollector() as any;
+    collector.historyDirectory = () => dir;
+    const append = jest.spyOn(observationArchive, 'archiveSourceCandles');
+    const candles = observations(6);
+    const revised = { ...candles[2], high: candles[2].high * 1.01 };
+    const persist = async (rows: SpotCandle[]) => {
+      collector.pendingSourceCandles = rows;
+      collector.persistHistoryLater();
+      await collector.persistencePromise;
+    };
+    try {
+      await persist(candles.slice(0, 5));
+      await persist([candles[1], revised, ...candles.slice(3)]);
+      await persist([candles[1], revised, ...candles.slice(3)]);
+      expect(append.mock.calls.map(([, rows]) => rows)).toEqual([
+        candles.slice(0, 5), [revised, candles[5]]
+      ]);
+      const month = new Date(candles[0].timestampMs).toISOString().slice(0, 7);
+      const stored = await collector.observationArchive().read('source-candles', month);
+      expect(stored.rows).toHaveLength(7);
+      expect(stored.rows.filter(row => row.kind === 'revision')).toMatchObject([{ data: { high: revised.high } }]);
+      append.mockRejectedValueOnce(new Error('simulated archive failure'));
+      await persist(candles);
+      await persist(candles);
+      expect(append.mock.calls.at(-1)?.[1]).toEqual(candles);
+    } finally {
+      append.mockRestore();
+      collector.observationArchive().close();
+      collector.stop();
     }
   });
 

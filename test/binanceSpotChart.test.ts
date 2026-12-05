@@ -64,6 +64,39 @@ describe('read-only BTCUSDT Spot chart data', () => {
     }));
   });
 
+  test('does not reuse a pre-close chart request for the next hour', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start + hour - 100);
+    const get = binanceGet as jest.Mock;
+    let finishBeforeClose: (value: any) => void;
+    get.mockImplementationOnce(() => new Promise(resolve => { finishBeforeClose = resolve; }))
+      .mockResolvedValueOnce({ data: [row(), row(start + hour)] });
+    const feed = new BinanceSpotChartFeed('BTCUSDT');
+    try {
+      const old = feed.page();
+      clock.mockReturnValue(start + hour + 100);
+      const fresh = await feed.page();
+      expect(fresh.candles[0]).toMatchObject({ time: start / 1000, closed: true });
+      finishBeforeClose!({ data: [row()] });
+      await old;
+      expect(await feed.page()).toBe(fresh);
+      expect(get).toHaveBeenCalledTimes(2);
+      expect((feed as any).cache.size).toBe(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  test('keeps only the active latest page as hours advance', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start + hour);
+    const feed = new BinanceSpotChartFeed();
+    (binanceGet as jest.Mock).mockResolvedValue({ data: [row()] });
+    try {
+      for (let i = 1; i <= 12; i++) {
+        clock.mockReturnValue(start + i * hour);
+        await feed.page();
+      }
+      expect((feed as any).cache.size).toBe(1);
+    } finally { clock.mockRestore(); }
+  });
+
   test('bounds cache pages and refuses invalid history cursors', async () => {
     (binanceGet as jest.Mock).mockResolvedValue({ data: [row()] });
     const feed = new BinanceSpotChartFeed();
