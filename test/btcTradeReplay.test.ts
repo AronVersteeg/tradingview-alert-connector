@@ -39,6 +39,18 @@ describe('BTC execution replay', () => {
     expect(exit.through - exit.from).toBe(168 * HOUR);
   });
 
+  test('uses matched executed volume, not closed size or peak exposure; keeps zero and missing funding distinct', () => {
+    const fill = { ...row, sumOpen: '0.001', sumClose: '0.001', maxSize: '-0.0009', realizedPnl: '11.485039' };
+    expect(btcReplayPositions([{ ...fill, netFunding: '0.01035' }])[0].execution)
+      .toEqual({ filledSize: 0.001, reportedPnl: 11.485039, reportedFunding: 0.01035 });
+    expect(btcReplayPositions([{ ...fill, netFunding: '0', realizedPnl: '0' }])[0].execution)
+      .toEqual({ filledSize: 0.001, reportedPnl: 0, reportedFunding: 0 });
+    expect(btcReplayPositions([{ ...fill, netFunding: '' }])[0].execution?.reportedFunding).toBeUndefined();
+    for (const evidence of [{ ...fill, sumClose: '0.0009' }, { ...fill, realizedPnl: null }, { ...fill, status: 'OPEN' }]) {
+      expect(btcReplayPositions([evidence])[0].execution).toBeUndefined();
+    }
+  });
+
   test('persists only first verified observation per stop, matches trade side and does not infer old stops', async () => {
     const journal = new BtcReplayStopJournal(file);
     journal.observe('first', 'SELL', 81500, opened + 2000);

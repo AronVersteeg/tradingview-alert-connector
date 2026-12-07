@@ -9,6 +9,12 @@ const MAX_STOPS = 512;
 const hour = (ms: number) => Math.floor(ms / HOUR) * HOUR;
 type Stop = { key: string; at: number; price: number; side: 'BUY' | 'SELL' };
 
+function indexerNumber(value: unknown): number | undefined {
+  if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function btcReplayPositions(rows: any[]) {
   return rows.flatMap(row => {
     const openedAt = Date.parse(row?.createdAt);
@@ -19,10 +25,19 @@ export function btcReplayPositions(rows: any[]) {
     if (row?.market !== 'BTC-USD' || !direction || !Number.isFinite(openedAt) || !Number.isFinite(entryPrice) || entryPrice <= 0 ||
       !['OPEN', 'CLOSED', 'LIQUIDATED'].includes(row.status)) return [];
     const ended = row.status !== 'OPEN';
+    const openedSize = indexerNumber(row.sumOpen);
+    const closedSize = indexerNumber(row.sumClose);
+    const reportedPnl = indexerNumber(row.realizedPnl);
+    const reportedFunding = indexerNumber(row.netFunding);
+    // Closed positions have size zero. maxSize is peak exposure, not executed volume.
+    const execution = row.status === 'CLOSED' && openedSize !== undefined && openedSize > 0 && openedSize === closedSize &&
+      Number.isFinite(closedAt) && closedAt > openedAt && Number.isFinite(exitPrice) && exitPrice > 0 && reportedPnl !== undefined
+      ? { filledSize: openedSize, reportedPnl, reportedFunding } : undefined;
     return [{ id: createHash('sha256').update(JSON.stringify([row.id || '', row.createdAt, row.side])).digest('hex').slice(0, 24),
       direction, openedAt, entryPrice, status: row.status as 'OPEN' | 'CLOSED' | 'LIQUIDATED',
       closedAt: ended && Number.isFinite(closedAt) && closedAt >= openedAt ? closedAt : null,
-      exitPrice: ended && Number.isFinite(exitPrice) && exitPrice > 0 ? exitPrice : null }];
+      exitPrice: ended && Number.isFinite(exitPrice) && exitPrice > 0 ? exitPrice : null,
+      ...(execution ? { execution } : {}) }];
   }).sort((a, b) => b.openedAt - a.openedAt).slice(0, 16);
 }
 

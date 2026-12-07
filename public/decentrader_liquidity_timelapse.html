@@ -1632,14 +1632,14 @@
         </div>
         <div id="btcReplayRiskControls" class="btc-replay-risk" hidden>
           <div class="btc-replay-risk-box">
-            <span id="btcReplayBaseRiskLabel">Standaardrisico</span>
+            <span id="btcReplayBaseRiskLabel">Modelbudget</span>
             <output id="btcReplayBaseRisk" aria-labelledby="btcReplayBaseRiskLabel"></output>
           </div>
           <label class="btc-replay-risk-box" for="btcReplayTestRisk">
-            Testrisico $
+            Testbudget $
             <input id="btcReplayTestRisk" type="text" inputmode="decimal" autocomplete="off" maxlength="12">
           </label>
-          <span id="btcReplayRiskError" class="btc-replay-risk-error" role="status" hidden>Ongeldig bedrag. Standaardrisico toegepast.</span>
+          <span id="btcReplayRiskError" class="btc-replay-risk-error" role="status" hidden>Ongeldig bedrag. Modelbudget toegepast.</span>
         </div>
       </div>
       <p id="btcReplayStatus" role="status"></p>
@@ -1657,6 +1657,14 @@
         <span class="btc-replay-fractal">Fractal: pivot en bevestiging</span>
       </div>
       <dl id="btcReplaySummary" class="btc-replay-summary" hidden></dl>
+      <section id="btcReplayComparison" class="btc-replay-comparison" aria-labelledby="btcReplayComparisonTitle" hidden>
+        <div class="btc-replay-controls">
+          <h3 id="btcReplayComparisonTitle">Vergelijk met dYdX-uitvoering</h3>
+          <button type="button" id="btcReplayLoadExecution">Uitvoering laden</button>
+        </div>
+        <p id="btcReplayComparisonStatus" role="status" hidden></p>
+        <dl id="btcReplayExecution" class="btc-replay-summary" hidden></dl>
+      </section>
       <ol id="btcReplayEvents" class="btc-replay-events" aria-label="Tradeverloop" hidden></ol>
     </section>
 

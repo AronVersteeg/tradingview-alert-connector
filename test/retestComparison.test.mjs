@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { compareRetestWithExecution } from '../public/btc-spot-chart/retest-comparison.mjs';
+
+const openedAt = Date.parse('2026-12-03T06:00:00Z');
+const trade = { status: 'CLOSED', direction: 'short', openedAt, size: 0.00415578, grossPnl: 47.6909209,
+  costs: { netPnlUsd: 47.479067145, missingFundingHours: 77 } };
+const live = { status: 'CLOSED', direction: 'short', openedAt: openedAt + 42_811,
+  closedAt: Date.parse('2026-12-06T11:05:18.809Z'), entryPrice: 56828, exitPrice: 45291.9,
+  execution: { filledSize: 0.001, reportedPnl: 11.485039, reportedFunding: 0.01035 } };
+
+test('compares the real BTC position at identical quantity, without presenting absent funding as zero', () => {
+  const result = compareRetestWithExecution(trade, [live]);
+  assert.equal(result.size, 0.001);
+  assert.equal(result.live.execution.reportedPnl, 11.485039);
+  assert.equal(result.retestPnl.toFixed(2), '11.42');
+  assert.equal(result.retestBasis, 'partial-funding');
+  assert.equal(compareRetestWithExecution({ ...trade, costs: undefined }, [live]).retestBasis, 'gross');
+});
+
+test('does not imply a match for ambiguous, missing, stale or open evidence', () => {
+  for (const positions of [[], [live, live], [{ ...live, execution: undefined }],
+    [{ ...live, status: 'OPEN' }], [{ ...live, openedAt: openedAt + 300_001 }], [{ ...live, direction: 'long' }]]) {
+    assert.equal(compareRetestWithExecution(trade, positions), undefined);
+  }
+  assert.equal(compareRetestWithExecution({ ...trade, status: 'OPEN' }, [live]), undefined);
+});
+
+test('dashboard keeps the model in view and requests live data only on explicit authorized load', async () => {
+  class Element {
+    value = '';
+    children = [];
+    hidden = true;
+    handlers = {};
+    dataset = {};
+    style = { removeProperty() {} };
+    setAttribute() {}
+    removeAttribute() {}
+    addEventListener(type, handler) { this.handlers[type] = handler; }
+    querySelector() { return new Element(); }
+    append(...children) { this.children.push(...children); }
+    get options() { return this.children; }
+    replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ''; }
+  }
+  const html = await readFile(new URL('../public/decentrader_liquidity_timelapse.html', import.meta.url), 'utf8');
+  const nodes = new Map(Array.from(html.matchAll(/\bid="(btcTradeReplay|btcReplay\w+|manualOverrideToken)"/g),
+    ([, id]) => [id, Object.assign(new Element(), { id })]));
+  const model = { ...trade, id: 'fixture', entryPrice: 56716, exitPrice: 45240.195,
+    closedAt: Date.parse('2026-12-06T11:00:00Z'), sizingStop: 59603.544, initialStop: 58630, riskUsd: 7.95, yellows: [] };
+  const requests = [];
+  const previous = Object.fromEntries(['document', 'location', 'window', 'Option', 'fetch'].map(key => [key, globalThis[key]]));
+  try {
+    Object.assign(globalThis, {
+      document: { getElementById: id => nodes.get(id), createElement: () => new Element() },
+      location: { search: '?source=open-v2' }, window: { addEventListener() {} },
+      Option: class { constructor(textContent, value) { Object.assign(this, { textContent, value }); } },
+      fetch: async (url, options) => {
+        requests.push({ url, options });
+        if (url.includes('btc-trade-replay')) {
+          if (options.headers['X-Webhook-Token'] !== 'fixture-token') return { ok: false, status: 401 };
+          return { ok: true, json: async () => ({ trades: [live] }) };
+        }
+        return { ok: true, json: async () => ({ market: 'BTC-USD', strategy: 'atr', riskBudgetUsd: 12,
+          trades: [model], trade: model, candles: [] }) };
+      }
+    });
+    const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
+    const source = (await readFile(url, 'utf8')).replace("'./retest-comparison.mjs'", JSON.stringify(new URL('./retest-comparison.mjs', url).href));
+    await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    nodes.get('btcReplayStrategy').handlers.change({ target: { value: 'atr' } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests.length, 2);
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('47,48'));
+    const loadExecution = nodes.get('btcReplayLoadExecution').handlers.click;
+    await loadExecution();
+    assert.equal(requests.length, 2);
+    nodes.get('manualOverrideToken').value = 'wrong-token';
+    await loadExecution();
+    assert.equal(nodes.get('btcReplayExecution').hidden, true);
+    nodes.get('manualOverrideToken').value = 'fixture-token';
+    await loadExecution();
+    assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
+    const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
+    assert.ok(cells.some(value => value.includes('11,49')));
+    assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
+    assert.equal(nodes.get('btcReplayExecution').hidden, false);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

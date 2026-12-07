@@ -1,3 +1,5 @@
+import { compareRetestWithExecution } from './retest-comparison.mjs';
+
 const root = document.getElementById('btcTradeReplay');
 const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD']]);
 const market = markets.get(new URLSearchParams(location.search).get('source'));
@@ -16,6 +18,8 @@ function init(market) {
   const riskError = el('RiskError');
   const status = el('Status'), host = el('Canvas'), cursor = el('Cursor'), play = el('Play');
   const playback = el('Playback'), time = el('Time'), legend = el('Legend');
+  const comparison = el('Comparison'), loadExecution = el('LoadExecution');
+  const comparisonStatus = el('ComparisonStatus'), execution = el('Execution');
   const date = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', dateStyle: 'short', timeStyle: 'short' });
   const exitYear = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', year: 'numeric' });
   const clock = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
@@ -28,6 +32,7 @@ function init(market) {
   const hourMs = 3_600_000;
   let chart, candles, entryPoint, exitPoint, stops, fractalMarkers, annotations, snapshot, timer, nonce = 0;
   let list, riskBudget, riskFactor = 1;
+  let livePositions, executionMessage = '';
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
@@ -200,7 +205,7 @@ function init(market) {
     if (Number.isFinite(trade.costs?.netPnlUsd)) {
       const { costs } = trade;
       const note = costs.exitFeeEstimated ? 'Ongerealiseerd · inclusief geschatte uitstapfee' : 'Gesloten in de retest';
-      return { label: 'Geschatte netto P&L', value: costs.netPnlUsd * riskFactor,
+      return { label: costs.missingFundingHours ? 'Retest P&L na fees' : 'Retest netto P&L', value: costs.netPnlUsd * riskFactor,
         note: costs.missingFundingHours ? `${note} · funding onvolledig` : note };
     }
     if (trade.status === 'CLOSED' && Number.isFinite(trade.grossPnl)) {
@@ -234,7 +239,7 @@ function init(market) {
       ['Sizing-SL', '$' + price.format(trade.sizingStop)],
       ['Initiële SL', '$' + price.format(trade.initialStop)],
       ['Positiegrootte (model)', `${quantity.format(trade.size * riskFactor)} ${asset}`],
-      ['Initieel prijsrisico', '$' + price.format(trade.riskUsd * riskFactor)],
+      ['Initieel prijsrisico (model)', '$' + price.format(trade.riskUsd * riskFactor)],
       ['TP', 'Geen'],
       ['Exitcandle', trade.closedAt === undefined ? (trade.status === 'INCOMPLETE' ? 'Onbekend: dYdX-data ontbreekt' : 'Open in retest')
         : `${date.format(trade.closedAt)} · $${price.format(trade.exitPrice)}`]
@@ -253,6 +258,71 @@ function init(market) {
       return pair;
     }));
   }
+
+  function showExecutionComparison() {
+    const trade = snapshot?.trade;
+    comparison.hidden = market !== 'BTC-USD' || trade?.status !== 'CLOSED';
+    execution.hidden = true;
+    execution.replaceChildren();
+    comparisonStatus.hidden = true;
+    if (comparison.hidden) return;
+    const match = compareRetestWithExecution(trade, livePositions);
+    const message = executionMessage || (livePositions && !match ? 'Geen eenduidige uitvoering met complete gegevens voor dit entryuur en deze richting.' : '');
+    if (message) {
+      comparisonStatus.textContent = message;
+      comparisonStatus.hidden = false;
+    }
+    if (!match) return;
+    const { live, size, retestPnl, retestBasis } = match;
+    const basis = { gross: 'vóór kosten', net: 'na fees en funding', 'partial-funding': 'na fees; funding onvolledig' }[retestBasis];
+    comparisonStatus.textContent = 'Gekoppeld op entryuur en richting; geen bevestiging van de live strategie.';
+    comparisonStatus.hidden = false;
+    const rows = [
+      ['Werkelijk gevuld', `${quantity.format(size)} BTC`],
+      ['dYdX gerealiseerde P&L', pnlMoney.format(live.execution.reportedPnl)],
+      ['dYdX funding (apart)', Number.isFinite(live.execution.reportedFunding) ? pnlMoney.format(live.execution.reportedFunding) : 'Onbekend'],
+      ['Retest op dezelfde grootte', `${pnlMoney.format(retestPnl)} · ${basis}`],
+      ['Live entry', `${date.format(live.openedAt)} · $${price.format(live.entryPrice)}`],
+      ['Live exit', `${date.format(live.closedAt)} · $${price.format(live.exitPrice)}`]
+    ];
+    execution.replaceChildren(...rows.map(([label, value]) => {
+      const pair = document.createElement('div'), term = document.createElement('dt'), data = document.createElement('dd');
+      term.textContent = label;
+      data.textContent = value;
+      pair.append(term, data);
+      return pair;
+    }));
+    execution.hidden = false;
+  }
+
+  loadExecution.addEventListener('click', async () => {
+    if (market !== 'BTC-USD' || loadExecution.disabled) return;
+    livePositions = undefined;
+    const token = document.getElementById('manualOverrideToken')?.value.trim();
+    if (!token) {
+      executionMessage = 'API-token voor dYdX-uitvoering ontbreekt (Manual entry/TP).';
+      return showExecutionComparison();
+    }
+    loadExecution.disabled = true;
+    executionMessage = 'dYdX-uitvoering laden...';
+    showExecutionComparison();
+    try {
+      const response = await fetch('/open-liquidity/v2/btc-trade-replay', {
+        cache: 'no-store', headers: { 'X-Webhook-Token': token }
+      });
+      if (response.status === 401) throw new Error('API-token niet geaccepteerd.');
+      if (!response.ok) throw new Error('dYdX-uitvoering tijdelijk niet beschikbaar.');
+      const data = await response.json();
+      if (!Array.isArray(data.trades)) throw new Error('dYdX-uitvoering ontbreekt.');
+      livePositions = data.trades;
+      executionMessage = '';
+    } catch (error) {
+      executionMessage = error.message;
+    } finally {
+      loadExecution.disabled = false;
+      showExecutionComparison();
+    }
+  });
 
   function details(trade) {
     tradeSummary(trade);
@@ -277,6 +347,7 @@ function init(market) {
     const request = ++nonce;
     pause();
     snapshot = undefined;
+    showExecutionComparison();
     host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = true;
     status.textContent = 'dYdX-candles laden...';
     try {
@@ -290,6 +361,7 @@ function init(market) {
       }
       tradeStatus(data);
       details(trade);
+      showExecutionComparison();
       summary.hidden = events.hidden = false;
       if (!data.candles.length) return;
       host.hidden = false;
@@ -408,6 +480,7 @@ function init(market) {
       ++nonce;
       pause();
       snapshot = undefined;
+      showExecutionComparison();
       host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = true;
       applyRiskScenario();
       return;
@@ -421,6 +494,7 @@ function init(market) {
     const listId = ++listRequest;
     pause();
     snapshot = list = undefined;
+    showExecutionComparison();
     host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = picker.hidden = riskControls.hidden = year.hidden = true;
     status.textContent = `${strategyName()}-signalen en dYdX-candles laden...`;
     load.disabled = true;
