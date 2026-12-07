@@ -70,6 +70,7 @@ import {
 import { shadowFractalMonitor } from '../services/shadowFractalMonitor';
 import { binanceCooldownHttpResponse, binanceHttpStatus } from '../services/binanceHttp';
 import { binanceHourlyCloseFeed } from '../services/binanceHourlyCloseFeed';
+import { TradingStartupHold } from '../services/tradingStartupHold';
 import { btcSpotChartRouter } from './btcSpotChart';
 import { comboRetestRouter } from './comboRetest';
 import { createBtcGapProjectionHistoryRouter } from './btcGapProjectionHistory';
@@ -137,6 +138,7 @@ function isDecentraderLiveTestAuthorized(req: express.Request): boolean {
 // ================= GLOBAL REGISTRY =================
 
 const dexRegistry = new DexRegistry();
+export const tradingStartupHold = new TradingStartupHold(process.env.DYDX_STARTUP_READ_ONLY_SECONDS);
 
 // ================= INITIALIZATION =================
 
@@ -292,7 +294,9 @@ async function initializeExchanges() {
 }
 
 initializeExchanges()
-  .then(() => {
+  .then(() => tradingStartupHold.wait())
+  .then((startAllowed) => {
+    if (!startAllowed) return;
     decentraderGapMonitor.start();
     for (const collector of new Set(Object.values(decentralizedDomCollectorsByMarket))) {
       collector.start();
@@ -536,7 +540,7 @@ router.get('/accounts', async (req, res) => {
 
 // ================= ALERT HANDLER =================
 
-router.post('/', async (req, res) => {
+router.post('/', tradingStartupHold.rejectWrites, async (req, res) => {
   console.log('Received TradingView strategy alert:', {
     exchange: req.body?.exchange,
     strategy: req.body?.strategy,
@@ -1211,7 +1215,7 @@ router.post('/decentrader/simulate-edge', async (req, res) => {
   }
 });
 
-router.post('/decentrader/live-test-edge', async (req, res) => {
+router.post('/decentrader/live-test-edge', tradingStartupHold.rejectWrites, async (req, res) => {
   if (!isDecentraderLiveTestAuthorized(req)) {
     return res.status(401).send({
       ok: false,
@@ -1257,7 +1261,7 @@ router.post('/decentrader/live-test-edge', async (req, res) => {
   }
 });
 
-router.post('/decentrader/gap-check', async (req, res) => {
+router.post('/decentrader/gap-check', tradingStartupHold.rejectWrites, async (req, res) => {
   if (!isMonitorRequestAuthorized(req)) {
     return res.status(401).send({ ok: false, error: 'Unauthorized' });
   }

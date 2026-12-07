@@ -1,5 +1,5 @@
 import express from 'express';
-import controller from './controllers/index';
+import controller, { tradingStartupHold } from './controllers/index';
 import * as Sentry from '@sentry/node';
 import * as Tracing from '@sentry/tracing';
 import { CaptureConsole as CaptureConsoleIntegration } from '@sentry/integrations';
@@ -14,7 +14,8 @@ const runtimeHealth = new RuntimeHealth();
 app.use(helmet());
 app.get('/healthz', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json(runtimeHealth.snapshot());
+	const tradingStartup = tradingStartupHold.status();
+	res.json({ ...runtimeHealth.snapshot(), ...(tradingStartup ? { tradingStartup } : {}) });
 });
 
 if (process.env.SENTRY_DNS) {
