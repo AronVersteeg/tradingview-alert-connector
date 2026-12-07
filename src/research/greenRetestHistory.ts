@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DecentraderRow } from '../services/decentraderGapMonitor';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
-import { buildGreenRetestFromRows, simulateGreenRetest, type RetestContext } from './greenRetest';
+import { buildGreenRetestFromRows, simulateGreenRetest, type RetestContext, type RetestPolicy } from './greenRetest';
 import { ATR_ENTRY_PERIOD, atrEntryReading, atrEntryPasses, priorSpotAtr, type SpotAtrRange } from '../services/atrEntry';
 import { filterGreenContinuation } from '../services/greenContinuationRule';
 
@@ -215,7 +215,7 @@ function extendHistory(history: Series, recent: Series): Series | undefined {
     yellows: [...past.yellows, ...live.yellows.filter(y => inExtension(y.at))] } };
 }
 
-function resumeAfterArchivedGaps(initial: Simulation, context: Context, rows: DecentraderRow[], archivedThrough?: number) {
+function resumeAfterArchivedGaps(initial: Simulation, context: Context, rows: DecentraderRow[], archivedThrough?: number, policy?: RetestPolicy) {
   const tradeInterruptions: TradeInterruption[] = [];
   let lastArchived = 0;
   for (let i = rows.length - 1; archivedThrough !== undefined && i >= 0; i--) {
@@ -223,24 +223,25 @@ function resumeAfterArchivedGaps(initial: Simulation, context: Context, rows: De
     if (at < archivedThrough) { lastArchived = at; break; }
   }
   const trades = [...initial.trades];
-  let { skipped, skippedWhileOpen } = initial;
+  let { skipped, skippedWhileOpen, skippedMinimumSize } = initial;
   let segment = initial;
   // Keep the unresolved trade and never price an exit across a gap. Later archived
   // data is a separate, flat-start simulation with the same entry and stop rules.
   while (segment.incompleteAt !== undefined && segment.incompleteAt < lastArchived) {
     const at = segment.incompleteAt;
     tradeInterruptions.push({ at, tradeId: segment.trades.at(-1)!.id });
-    segment = simulateGreenRetest(rows, { ...context, from: at });
+    segment = simulateGreenRetest(rows, { ...context, from: at }, policy);
     trades.push(...segment.trades);
     skipped += segment.skipped;
     skippedWhileOpen += segment.skippedWhileOpen;
+    skippedMinimumSize += segment.skippedMinimumSize;
   }
-  return { trades, skipped, skippedWhileOpen, incompleteAt: segment.incompleteAt, tradeInterruptions };
+  return { trades, skipped, skippedWhileOpen, skippedMinimumSize, incompleteAt: segment.incompleteAt, tradeInterruptions };
 }
 
 export function buildGreenRetestWithHistory(history: Series | undefined, recent: Series | undefined, strategy: RetestStrategy = 'green',
   continuation?: { archive?: Context; recent?: Context; bridge?: boolean },
-  archivedThrough = history?.context.through) {
+  archivedThrough = history?.context.through, policy?: RetestPolicy) {
   if (!history && !recent) throw new Error('No Green retest data available.');
   const extended = history && recent && extendHistory(history, recent);
   const selected = extended || history || recent!;
@@ -258,8 +259,8 @@ export function buildGreenRetestWithHistory(history: Series | undefined, recent:
     context = { ...context, signals };
     atrMarkers = atrMarkers?.filter(marker => hours.has(marker.time));
   }
-  const base = buildGreenRetestFromRows(context, selected.rows);
-  const result = { ...base, ...resumeAfterArchivedGaps(base, context, selected.rows, archivedThrough) };
+  const base = buildGreenRetestFromRows(context, selected.rows, policy);
+  const result = { ...base, ...resumeAfterArchivedGaps(base, context, selected.rows, archivedThrough, policy) };
   const lastCheckedHour = result.incompleteAt ?? result.through;
   const covered = new Set(result.candles.map(row => row.time * 1000)
     .filter(at => at >= result.from && at < lastCheckedHour));
@@ -293,7 +294,7 @@ export function atrPurplePlusSignals<T extends Pick<SpotSignal, 'closedAt' | 'di
 }
 
 export function buildAtrPurplePlusWithHistory(purpleHistory?: Series, atrPurpleHistory?: Series,
-  recentPurple?: Series, recentAtrPurple?: Series) {
+  recentPurple?: Series, recentAtrPurple?: Series, policy?: RetestPolicy) {
   const archive = purpleHistory && atrPurpleHistory;
   const extendedPurple = archive && recentPurple && extendHistory(purpleHistory, recentPurple);
   const extendedAtrPurple = archive && recentAtrPurple && extendHistory(atrPurpleHistory, recentAtrPurple);
@@ -307,14 +308,14 @@ export function buildAtrPurplePlusWithHistory(purpleHistory?: Series, atrPurpleH
   const through = Math.min(purple.context.through, parent.context.through);
   const parentContext = { ...parent.context, from, through };
   const archivedThrough = archive ? Math.min(purpleHistory.context.through, atrPurpleHistory.context.through) : undefined;
-  const baseline = resumeAfterArchivedGaps(simulateGreenRetest(parent.rows, parentContext), parentContext, parent.rows, archivedThrough);
+  const baseline = resumeAfterArchivedGaps(simulateGreenRetest(parent.rows, parentContext, policy), parentContext, parent.rows, archivedThrough, policy);
   const verifiedThrough = baseline.incompleteAt ?? through;
   if (verifiedThrough <= from + HOUR) throw new Error('ATR Purple + needs verified ATR Purple replay coverage.');
   const purples = purple.context.signals.filter(signal => signal.closedAt * 1000 > from && signal.closedAt * 1000 < verifiedThrough);
   const atrPurpleCloses = new Set(parent.context.signals.map(signal => signal.closedAt));
   const signals = atrPurplePlusSignals(purples, baseline.trades, atrPurpleCloses);
   const result = buildGreenRetestWithHistory(undefined, { rows: purple.rows,
-    context: { ...purple.context, from, through: verifiedThrough, signals } }, 'atr-purple-plus', undefined, archivedThrough);
+    context: { ...purple.context, from, through: verifiedThrough, signals } }, 'atr-purple-plus', undefined, archivedThrough, policy);
   return { ...result, historyCoverage: extended ? 'archive-plus-recent' : archive ? 'archive-only' : 'recent-only',
     reconstructedThrough: archive ? Math.min(purpleHistory.context.through, atrPurpleHistory.context.through) : undefined };
 }

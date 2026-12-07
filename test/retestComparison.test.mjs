@@ -61,8 +61,10 @@ test('dashboard keeps the model in view and requests live data only on explicit 
           if (options.headers['X-Webhook-Token'] !== 'fixture-token') return { ok: false, status: 401 };
           return { ok: true, json: async () => ({ trades: [live] }) };
         }
+        const sizingBudget = new URL(url, 'https://fixture.invalid').searchParams.get('sizingBudget');
+        const result = sizingBudget === '12' ? { ...model, size: 0.001, costs: { ...model.costs, netPnlUsd: 11.4248 } } : model;
         return { ok: true, json: async () => ({ market: 'BTC-USD', strategy: 'atr', riskBudgetUsd: 12,
-          trades: [model], trade: model, candles: [] }) };
+          ...(sizingBudget && { sizingScenario: { equity: 120 } }), trades: [result], trade: result, candles: [] }) };
       }
     });
     const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
@@ -85,6 +87,15 @@ test('dashboard keeps the model in view and requests live data only on explicit 
     assert.ok(cells.some(value => value.includes('11,49')));
     assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
     assert.equal(nodes.get('btcReplayExecution').hidden, false);
+
+    nodes.get('btcReplayTestRisk').value = '12';
+    const sizing = nodes.get('btcReplaySizing');
+    sizing.checked = true;
+    await sizing.handlers.change();
+    assert.ok(requests.at(-2).url.includes('sizingBudget=12'));
+    assert.ok(requests.at(-1).url.includes('sizingBudget=12'));
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('11,42'));
+    assert.ok(nodes.get('btcReplayStatus').textContent.includes('$120 constant modelkapitaal'));
   } finally {
     Object.assign(globalThis, previous);
   }

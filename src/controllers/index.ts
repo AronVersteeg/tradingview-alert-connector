@@ -15,6 +15,7 @@ import {
   fetchDydxHourlyCandlesForMarket
 } from '../services/decentraderGapMonitor';
 import { retestFractalRows } from '../research/greenRetest';
+import { btcRetestSizing, btcRetestSizingBudget } from '../research/btcRetestSizing';
 import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, readRetestHistory, recentAtrRetest } from '../research/greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
 import { archivedContinuation, canBridgeContinuation, greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
@@ -985,6 +986,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
 type GreenRetestResult = ReturnType<typeof buildGreenRetestWithHistory>;
 type GreenRetestCache = { expires: number; retryAt: number; data?: GreenRetestResult; pending?: Promise<GreenRetestResult> };
 const greenRetestCaches = new Map<string, GreenRetestCache>();
+const sizingRetestCaches = new Map<string, GreenRetestCache>();
 const GREEN_RETEST_CACHE_LIMIT = 8;
 router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1024,19 +1026,39 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
   const plus = mode === 'atr-purple-plus';
   const usesAtr = mode === 'atr' || mode === 'atr-purple';
   const usesPurple = mode === 'purple' || mode === 'atr-purple' || plus;
-  const cacheKey = `${market}|${mode}`;
   const id = req.query.id;
   if (id !== undefined && (typeof id !== 'string' || !/^\d{13}$/.test(id))) return res.status(400).send({ error: 'Invalid trade.' });
   const view = req.query.view;
   if (view !== undefined && (id !== undefined || !(view === 'trade-markers' || view === 'loss-markers' || view === 'markers' && usesAtr))) {
     return res.status(400).send({ error: 'Invalid retest view.' });
   }
-  const now = Date.now();
-  for (const [key, cache] of greenRetestCaches) {
-    if (!cache.pending && Math.max(cache.expires, cache.retryAt) <= now) greenRetestCaches.delete(key);
+  const budget = btcRetestSizingBudget(req.query.sizingBudget);
+  if (req.query.sizingBudget !== undefined && (market !== 'BTC-USD' || legacyBtc || view !== undefined || budget === undefined)) {
+    return res.status(400).send({ error: 'Invalid BTC sizing scenario.' });
   }
-  let cache = greenRetestCaches.get(cacheKey);
-  if (!cache) greenRetestCaches.set(cacheKey, cache = { expires: 0, retryAt: 0 });
+  const sizing = budget === undefined ? undefined : btcRetestSizing(budget);
+  const cacheKey = `${market}|${mode}${sizing ? `|sizing:${budget}` : ''}`;
+  const caches = sizing ? sizingRetestCaches : greenRetestCaches;
+  const cacheLimit = sizing ? 2 : GREEN_RETEST_CACHE_LIMIT;
+  const now = Date.now();
+  for (const group of [greenRetestCaches, sizingRetestCaches]) {
+    for (const [key, cache] of group) {
+      if (!cache.pending && Math.max(cache.expires, cache.retryAt) <= now) group.delete(key);
+    }
+  }
+  let cache = caches.get(cacheKey);
+  if (!cache) {
+    const evictIdle = (group: Map<string, GreenRetestCache>) => {
+      const key = [...group].find(([, value]) => !value.pending)?.[0];
+      return key !== undefined && group.delete(key);
+    };
+    if (caches.size >= cacheLimit && !evictIdle(caches) ||
+        greenRetestCaches.size + sizingRetestCaches.size >= GREEN_RETEST_CACHE_LIMIT &&
+        !evictIdle(sizingRetestCaches) && !evictIdle(greenRetestCaches)) {
+      return res.status(503).send({ error: 'Retest is busy. Retry shortly.' });
+    }
+    caches.set(cacheKey, cache = { expires: 0, retryAt: 0 });
+  }
   try {
     if (!cache.data || cache.expires <= now) {
       if (now < cache.retryAt) throw new Error('Replay source cooling down.');
@@ -1045,8 +1067,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
         const parentHistory = plus ? readRetestHistory(market, 'atr-purple') : undefined;
         const archive = usesPurple ? undefined : archivedContinuation(market)?.purple;
         const archiveReady = Boolean(history && (!plus || parentHistory));
-        const historyOnly = () => plus ? buildAtrPurplePlusWithHistory(history, parentHistory)
-          : buildGreenRetestWithHistory(history, undefined, mode, { archive });
+        const historyOnly = () => plus ? buildAtrPurplePlusWithHistory(history, parentHistory, undefined, undefined, sizing?.policy)
+          : buildGreenRetestWithHistory(history, undefined, mode, { archive }, undefined, sizing?.policy);
         try {
           const collector = openLiquidityV2CollectorForMarket(market);
           if (!collector?.getStatus().liveReplayReady) throw new Error(`${market} Spot replica is warming up.`);
@@ -1058,9 +1080,9 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
           const context = usesPurple ? purple : green;
           const rows = retestFractalRows(market, await fetchDydxHourlyCandlesForMarket(market), observedAt);
           const recent = { context, rows };
-          if (plus) return buildAtrPurplePlusWithHistory(history, parentHistory, recent, recentAtrRetest(recent, payload.frames));
+          if (plus) return buildAtrPurplePlusWithHistory(history, parentHistory, recent, recentAtrRetest(recent, payload.frames), sizing?.policy);
           return buildGreenRetestWithHistory(history, usesAtr ? recentAtrRetest(recent, payload.frames) : recent, mode,
-            { archive, recent: purple, bridge: Boolean(archive && canBridgeContinuation(archive, purple)) });
+            { archive, recent: purple, bridge: Boolean(archive && canBridgeContinuation(archive, purple)) }, undefined, sizing?.policy);
         } catch (error) {
           if (!archiveReady) throw error;
           return historyOnly();
@@ -1068,11 +1090,6 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       })().then(data => {
         cache.expires = Date.now() + 60_000;
         cache.data = data;
-        // A replay can hold years of dYdX candles; keep the read-only cache bounded.
-        for (const [key, other] of greenRetestCaches) {
-          if (greenRetestCaches.size <= GREEN_RETEST_CACHE_LIMIT) break;
-          if (other !== cache && !other.pending) greenRetestCaches.delete(key);
-        }
         return data;
       }).catch(error => {
         cache.retryAt = Date.now() + 30_000;
@@ -1091,7 +1108,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
       lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });
-    const summary = { ...coverage, tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
+    const summary = { ...coverage, ...(sizing && { sizingScenario: sizing.scenario, riskBudgetUsd: budget }),
+      tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
       fundingThrough: funding?.lastHour,
       partialFundingTrades: settled.filter(trade => trade.costs && trade.costs.missingFundingHours > 0).length } };
     if (!id) return res.send({ trades: settled.map(({ id, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>

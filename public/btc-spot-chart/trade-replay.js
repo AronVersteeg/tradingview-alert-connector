@@ -16,6 +16,8 @@ function init(market) {
   const picker = el('TradePicker'), totalPnl = el('TotalPnl');
   const riskControls = el('RiskControls'), baseRisk = el('BaseRisk'), testRisk = el('TestRisk');
   const riskError = el('RiskError');
+  const sizing = el('Sizing'), sizingControls = el('SizingControls');
+  sizingControls.hidden = market !== 'BTC-USD';
   const status = el('Status'), host = el('Canvas'), cursor = el('Cursor'), play = el('Play');
   const playback = el('Playback'), time = el('Time'), legend = el('Legend');
   const comparison = el('Comparison'), loadExecution = el('LoadExecution');
@@ -55,6 +57,12 @@ function init(market) {
   }
   showStrategy();
 
+  function scenarioRiskValue() {
+    const raw = testRisk.value.trim().replace(',', '.');
+    const budget = raw ? Number(raw) : 15;
+    return (!raw || /^\d+(?:\.\d{0,2})?$/.test(raw)) && budget >= 0.01 && budget <= 10_000 ? budget : undefined;
+  }
+
   async function read(id) {
     const selectedStrategy = strategy;
     const label = strategyName();
@@ -70,11 +78,18 @@ function init(market) {
       query.set('modes', modes.join(','));
     }
     if (id) query.set('id', id);
+    let scenarioBudget;
+    if (market === 'BTC-USD' && (id ? list?.sizingScenario : sizing.checked)) {
+      scenarioBudget = id ? list.riskBudgetUsd : scenarioRiskValue();
+      if (scenarioBudget === undefined) throw new Error('Ongeldig testbudget voor live-sizing.');
+      query.set('sizingBudget', String(scenarioBudget));
+    }
     const endpoint = selectedStrategy === 'combo' ? 'combo-retest' : 'green-retest';
     const response = await fetch(`/open-liquidity/v2/${endpoint}?${query}`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`${asset} ${label}-retest tijdelijk niet beschikbaar.`);
     const data = await response.json();
     if (data.market !== market || data.strategy !== selectedStrategy ||
+      Boolean(data.sizingScenario) !== (scenarioBudget !== undefined) || scenarioBudget !== undefined && data.riskBudgetUsd !== scenarioBudget ||
       modes && data.modes?.join(',') !== modes.join(',')) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
     return data;
   }
@@ -239,6 +254,11 @@ function init(market) {
       ['Sizing-SL', '$' + price.format(trade.sizingStop)],
       ['Initiële SL', '$' + price.format(trade.initialStop)],
       ['Positiegrootte (model)', `${quantity.format(trade.size * riskFactor)} ${asset}`],
+      ...(trade.sizingEvidence ? [['Sizinglimiet', trade.sizingEvidence.limitedBy.map(cap => ({
+        desiredNotional: 'Doelnotional', collateralCappedNotional: 'Onderpand', equityCappedNotional: 'Equity',
+        riskCappedNotional: 'Fractalrisico', executionRiskHeadroom: 'Risicobuffer bij uitvoering'
+      })[cap] || cap).join(' / ')], ['Prijsreferentie sizing', `$${price.format(trade.sizingEvidence.referencePrice)} · ${
+        trade.sizingEvidence.referenceSource === 'logged-indexer' ? 'dYdX-indexer uit live log' : 'geschat met uuropening'}`]] : []),
       ['Initieel prijsrisico (model)', '$' + price.format(trade.riskUsd * riskFactor)],
       ['TP', 'Geen'],
       ['Exitcandle', trade.closedAt === undefined ? (trade.status === 'INCOMPLETE' ? 'Onbekend: dYdX-data ontbreekt' : 'Open in retest')
@@ -380,9 +400,12 @@ function init(market) {
     const partialFunding = filtered ? list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length
       : data.costModel?.partialFundingTrades;
     const coverage = coverageText(data);
+    const scenario = data.sizingScenario;
     status.textContent = [
-      data.strategy === 'combo' ? `Excel-archief: ${data.modes.join(',')} · totaal van gesloten trades` : '',
+      data.strategy === 'combo' ? `${scenario ? 'Archiefcombi' : 'Excel-archief'}: ${data.modes.join(',')} · totaal van gesloten trades` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
+      scenario ? `Live-sizing scenario: $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; 10% budget. Geen historische account- of orderboekdata; prijsreferentie meestal geschat` : 'Budgetmodel zonder live-sizinglimieten',
+      scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
       data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
       filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',
       filtered && coverage ? `Volledig retestvenster: ${coverage}` : coverage,
@@ -412,12 +435,12 @@ function init(market) {
     const raw = testRisk.value.trim();
     const custom = Number(raw.replace(',', '.'));
     const valid = /^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(raw) && custom >= 0.01 && custom <= 1_000_000;
-    const invalid = Boolean(raw) && !valid;
+    const invalid = !list.sizingScenario && Boolean(raw) && !valid;
     testRisk.setAttribute('aria-invalid', String(invalid));
     if (invalid) testRisk.setAttribute('aria-describedby', riskError.id);
     else testRisk.removeAttribute('aria-describedby');
     riskError.hidden = !invalid;
-    riskBudget = valid ? custom : list.riskBudgetUsd;
+    riskBudget = valid && !list.sizingScenario ? custom : list.riskBudgetUsd;
     // Notional-based fees and funding scale with the simulated position size.
     riskFactor = riskBudget / list.riskBudgetUsd;
 
@@ -490,6 +513,12 @@ function init(market) {
   }
 
   async function showList() {
+    if (sizing.checked && scenarioRiskValue() === undefined) {
+      testRisk.setAttribute('aria-invalid', 'true');
+      status.textContent = 'Gebruik voor live-sizing een testbudget van $0,01 tot $10.000.';
+      return;
+    }
+    testRisk.removeAttribute('aria-invalid');
     const request = ++nonce;
     const listId = ++listRequest;
     pause();
@@ -528,7 +557,9 @@ function init(market) {
   });
   year.addEventListener('change', applyYearFilter);
   select.addEventListener('change', showTrade);
-  testRisk.addEventListener('input', applyRiskScenario);
+  sizing.addEventListener('change', showList);
+  testRisk.addEventListener('input', () => { if (!sizing.checked) applyRiskScenario(); });
+  testRisk.addEventListener('change', () => { if (sizing.checked) showList(); });
   cursor.addEventListener('input', () => { pause(); render(true); });
   play.addEventListener('click', () => {
     if (timer) return pause();

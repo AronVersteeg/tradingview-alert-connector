@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js';
 
+export const DEFAULT_ENTRY_RISK_UTILIZATION = 0.9;
+
 export type EntryRiskLimit = { side: 'BUY' | 'SELL'; price: number };
 
 export type RiskCompatibleEntry = {

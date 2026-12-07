@@ -4,6 +4,7 @@ import type { PurpleLineMarket } from '../services/purpleLineSetup';
 import { GREEN_RETEST_RISK_USD, greenRetestCandles, simulateGreenRetest } from './greenRetest';
 import { readRetestHistory } from './greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from './retestCosts';
+import { btcRetestSizing } from './btcRetestSizing';
 
 const HOUR = 3_600_000;
 // Match the dashboard-calibrated Excel snapshot without changing live parameters.
@@ -16,7 +17,8 @@ export function parseComboRetestModes(value: unknown): AutomaticEntryMode[] | un
   if (parsed.valid && parsed.modes.length >= 2 && parsed.modes.length === value.split(',').length) return parsed.modes;
 }
 
-export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[]) {
+export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[], budget?: number) {
+  const sizing = market === 'BTC-USD' && budget !== undefined ? btcRetestSizing(budget) : undefined;
   const green = readRetestHistory(market, 'green');
   const purple = readRetestHistory(market, 'purple');
   const atr = readRetestHistory(market, 'atr');
@@ -40,12 +42,13 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
   const tradeInterruptions: { tradeId: string; at: number }[] = [];
   const archive = { ...context, signals };
   const kept: (Trade & { entryMode: AutomaticEntryMode })[] = [];
-  let segmentFrom = from, incompleteAt: number | undefined, skipped = 0, skippedWhileOpen = 0;
+  let segmentFrom = from, incompleteAt: number | undefined, skipped = 0, skippedWhileOpen = 0, skippedMinimumSize = 0;
   do {
     let parent: Trade | undefined, consumed = false, picked: AutomaticEntryMode | undefined;
     const entered = new Map<string, AutomaticEntryMode>();
     const segment = simulateGreenRetest(rows, { ...archive, from: segmentFrom }, {
-      stopParameters,
+      ...sizing?.policy,
+      stopParameters: sizing ? undefined : stopParameters,
       selectEntry(signal) {
         const { closedAt, direction } = signal;
         picked = modes.find(mode => mode !== 'atr-purple-plus' ? byMode[mode].has(closedAt) :
@@ -64,6 +67,7 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     kept.push(...segment.trades.map(trade => ({ ...trade, entryMode: entered.get(trade.id)! })));
     skipped += segment.skipped;
     skippedWhileOpen += segment.skippedWhileOpen;
+    skippedMinimumSize += segment.skippedMinimumSize;
     incompleteAt = segment.incompleteAt;
     if (incompleteAt === undefined) break;
     tradeInterruptions.push({ tradeId: segment.trades.at(-1)!.id, at: incompleteAt });
@@ -80,7 +84,8 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     summary: {
       market, strategy: 'combo', modes: [...modes], from, through, incompleteAt,
       historyCoverage: 'archive-only', candidateCount: signals.length, tradeCount: trades.length,
-      riskBudgetUsd: GREEN_RETEST_RISK_USD, skipped, skippedWhileOpen, missingDydxHours, tradeInterruptions,
+      riskBudgetUsd: sizing ? budget! : GREEN_RETEST_RISK_USD, ...(sizing && { sizingScenario: sizing.scenario }),
+      skipped, skippedWhileOpen, skippedMinimumSize, missingDydxHours, tradeInterruptions,
       costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE, fundingThrough: funding.lastHour,
         partialFundingTrades: trades.filter(trade => (trade.costs?.missingFundingHours ?? 0) > 0).length }
     }

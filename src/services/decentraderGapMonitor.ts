@@ -994,7 +994,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function floorToStep(value: number, step: number): number {
+export function floorToStep(value: number, step: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
   if (!Number.isFinite(step) || step <= 0) return value;
 
@@ -4721,7 +4721,8 @@ export function buildDirectionalPlan(
   alert: GapAlert | undefined,
   zones: { longTp: TradeZone[]; shortTp: TradeZone[] },
   fallbackPrice: number,
-  mode: string
+  mode: string,
+  replayInputs?: { riskBudget: ReturnType<typeof decentraderTradeRiskBudget>; stopParameters?: FractalStopOptions['parameters'] }
 ) {
   const isLong = direction === 'long';
   const rawTpZones = isLong ? zones.longTp : zones.shortTp;
@@ -4729,7 +4730,7 @@ export function buildDirectionalPlan(
   const marketPrice = marketInfo.oraclePrice || fallbackPrice;
   const tpZones = rawTpZones
     .filter((zone) => isLong ? zone.price > marketPrice : zone.price < marketPrice);
-  const stop = buildFractalStop(rows, frameIndex, direction, marketPrice, { enforceMinDistance: false });
+  const stop = buildFractalStop(rows, frameIndex, direction, marketPrice, { enforceMinDistance: false, parameters: replayInputs?.stopParameters });
   const stopPrice = stop.valid ? stop.price : undefined;
   const equity = numberOrZero(account.equity);
   const freeCollateral = numberOrZero(account.freeCollateral);
@@ -4750,7 +4751,7 @@ export function buildDirectionalPlan(
   const collateralBudget = flatCollateral * modeConfig.collateralUse * Math.max(weight, modeConfig.minWeight);
   const collateralCappedNotional = collateralBudget / marginFraction;
   const equityCappedNotional = equity * modeConfig.equityLeverage * Math.max(weight, modeConfig.minWeight);
-  const riskBudget = decentraderTradeRiskBudget(equity);
+  const riskBudget = replayInputs?.riskBudget ?? decentraderTradeRiskBudget(equity);
   const riskBudgetUsd = riskBudget.riskBudgetUsd;
   const riskCappedNotional =
     stop.valid && stopDistance > 0
@@ -4851,6 +4852,7 @@ export function buildDirectionalPlan(
       notional: size * marketPrice,
       size,
       rawSize,
+      ...(replayInputs && { limitedBy }),
       minimumOrderSize: stepSize,
       minimumOrderRiskUsd,
       minimumOrderRiskPctOfEquity,

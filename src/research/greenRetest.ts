@@ -1,4 +1,4 @@
-import { buildFractalStop, type DecentraderRow, type DydxRsiCandle, type FractalStopOptions, dydxHourlyCandlesToFractalRows, mapDirectionFromAlert } from '../services/decentraderGapMonitor';
+import { buildFractalStop, type DecentraderRow, type DydxRsiCandle, type FractalStopOptions, dydxHourlyCandlesToFractalRows, floorToStep, mapDirectionFromAlert } from '../services/decentraderGapMonitor';
 import { withDydxBodyOpenStop } from '../services/dydxSignalBodyStop';
 import { reconstructReplicaIntrusions } from '../services/openLiquidityV2EthTradeMonitor';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
@@ -18,6 +18,7 @@ type Trade = {
   id: string; direction: Direction; signalAt: number; openedAt: number; entryPrice: number; gapEdge: number;
   dailyLevels?: number[];
   sizingStop: number; sizingFractal?: Fractal; initialStop: number; size: number; riskUsd: number;
+  sizingEvidence?: { requestedSize: number; limitedBy: string[]; referencePrice: number; referenceSource: 'logged-indexer' | 'candle-open' };
   stops: { at: number; price: number }[]; yellows: Yellow[];
   closedAt?: number; exitPrice?: number; exitReason?: 'STOP' | 'GAP_STOP'; grossPnl?: number;
   markToMarket?: { at: number; price: number; grossPnl: number };
@@ -56,10 +57,13 @@ function fractal(stop: ReturnType<typeof buildFractalStop>): Fractal | undefined
   return Number.isFinite(at) ? { at, confirmedAt: at + (stop.fractal.window + 1) * HOUR, price: stop.fractal.price } : undefined;
 }
 
-type RetestPolicy = {
+export type RetestPolicy = {
   stopParameters?: FractalStopOptions['parameters'];
   selectEntry?: (signal: RetestSignal) => boolean;
   onEntry?: (trade: Trade) => void;
+  planEntry?: (input: { known: DecentraderRow[]; signal: RetestSignal; entryPrice: number }) =>
+    { stop: ReturnType<typeof buildFractalStop>; size: number; stepSize: number; executionBudget: number; limitedBy: string[];
+      referencePrice: number; referenceSource: 'logged-indexer' | 'candle-open' };
 };
 
 export function simulateGreenRetest(rows: DecentraderRow[], context: RetestContext, policy?: RetestPolicy) {
@@ -80,6 +84,7 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
   let incompleteAt: number | undefined;
   let skipped = 0;
   let skippedWhileOpen = 0;
+  let skippedMinimumSize = 0;
   const tail = (index: number) => rows.slice(Math.max(segmentStarts[index], index + 1 - 1000), index + 1);
   const stopOptions = { enforceMinDistance: false, parameters: policy?.stopParameters };
   for (let at = context.from + HOUR; at < context.through; at += HOUR) {
@@ -97,18 +102,28 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
       const known = priorIndex === undefined ? [] : tail(priorIndex);
       if (known.length >= 5) {
         const entryPrice = candle.openRef;
-        const sizing = buildFractalStop(known, known.length - 1, signal.direction, entryPrice, stopOptions);
+        const replayPlan = policy?.planEntry?.({ known, signal, entryPrice });
+        const sizing = replayPlan?.stop ?? buildFractalStop(known, known.length - 1, signal.direction, entryPrice, stopOptions);
         if (sizing.valid && sizing.price) {
           try {
-            const plannedSize = GREEN_RETEST_RISK_USD / Math.abs(entryPrice - sizing.price);
+            const plannedSize = replayPlan?.size ?? GREEN_RETEST_RISK_USD / Math.abs(entryPrice - sizing.price);
             const plan = withDydxBodyOpenStop({ direction: signal.direction, stop: sizing, sizing: { size: plannedSize } },
-              rows[priorIndex!], signal, entryPrice, asset);
+              rows[priorIndex!], signal, replayPlan?.referencePrice ?? entryPrice, asset);
             const initialStop = plan.stop.price;
-            const size = Math.min(plannedSize, GREEN_RETEST_RISK_USD / Math.abs(entryPrice - initialStop));
+            if (replayPlan && (signal.direction === 'long' ? entryPrice <= initialStop : entryPrice >= initialStop)) {
+              throw new Error('Model fill is already beyond the protective stop.');
+            }
+            const maximum = (replayPlan?.executionBudget ?? GREEN_RETEST_RISK_USD) / Math.abs(entryPrice - initialStop);
+            const size = replayPlan && maximum < plannedSize
+              ? floorToStep(maximum, replayPlan.stepSize) : Math.min(plannedSize, maximum);
+            if (replayPlan && size < replayPlan.stepSize) skippedMinimumSize++;
             if (!Number.isFinite(size) || size <= 0) throw new Error('Invalid replay sizing.');
             position = { id: String(at), direction: signal.direction, signalAt: at - HOUR, openedAt: at, entryPrice,
               gapEdge: signal.edge, dailyLevels: signal.dailyLevels, sizingStop: sizing.price, sizingFractal: fractal(sizing), initialStop, size,
-              riskUsd: Math.abs(entryPrice - initialStop) * size, stops: [{ at, price: initialStop }], yellows: [], status: 'OPEN' };
+              riskUsd: Math.abs(entryPrice - initialStop) * size, stops: [{ at, price: initialStop }], yellows: [], status: 'OPEN',
+              ...(replayPlan && { sizingEvidence: { requestedSize: plannedSize,
+                referencePrice: replayPlan.referencePrice, referenceSource: replayPlan.referenceSource,
+                limitedBy: size < plannedSize ? [...replayPlan.limitedBy, 'executionRiskHeadroom'] : replayPlan.limitedBy } }) };
             trades.push(position);
           } catch { /* The live body-open guard also rejects an unprotective stop. */ }
         }
@@ -148,7 +163,7 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
     const sign = position.direction === 'long' ? 1 : -1;
     position.markToMarket = { at: context.through, price, grossPnl: sign * (price - position.entryPrice) * position.size };
   }
-  return { trades, skipped, skippedWhileOpen, incompleteAt };
+  return { trades, skipped, skippedWhileOpen, incompleteAt, skippedMinimumSize };
 }
 
 export function retestFractalRows(market: PurpleLineMarket, candles: (DydxRsiCandle & { ticker?: string })[] | undefined, now: number) {
@@ -162,11 +177,11 @@ export function retestFractalRows(market: PurpleLineMarket, candles: (DydxRsiCan
   });
 }
 
-export function buildGreenRetestFromRows(context: RetestContext, rows: DecentraderRow[]) {
+export function buildGreenRetestFromRows(context: RetestContext, rows: DecentraderRow[], policy?: RetestPolicy) {
   if (!rows.some(row => Date.parse(row.timestamp) >= context.from && Date.parse(row.timestamp) < context.through)) {
     throw new Error(`dYdX ${context.market} candles unavailable for this replay period.`);
   }
-  const result = simulateGreenRetest(rows, context);
+  const result = simulateGreenRetest(rows, context, policy);
   const candles = greenRetestCandles(rows, context.through);
   return { ...result, candles, market: context.market, from: context.from, through: context.through,
     candidateCount: context.signals.length, riskBudgetUsd: GREEN_RETEST_RISK_USD };

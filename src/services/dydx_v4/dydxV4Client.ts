@@ -22,7 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import { AbstractDexClient } from '../abstractDexClient';
 import { createReadResilientIndexerClient } from './indexerReadRecovery';
-import { constrainEntryPrice, entryRiskLimit, findRiskCompatibleEntry, EntryRiskLimit } from './entryRiskGuard';
+import { constrainEntryPrice, DEFAULT_ENTRY_RISK_UTILIZATION, entryRiskLimit, findRiskCompatibleEntry, EntryRiskLimit } from './entryRiskGuard';
 import { estimateEquityTierLimit } from './equityTier';
 import { BtcReplayStopJournal, BtcTradeReplay } from './btcTradeReplay';
 import { dydxPositionIdentity, matchDydxClosedPosition, type DydxPositionIdentity } from '../atrPurplePlusLive';
@@ -351,7 +351,6 @@ export class DydxV4Client extends AbstractDexClient {
 
   private readonly POST_ORDER_SETTLE_MS = 2000;
 
-  private readonly ENTRY_RISK_UTILIZATION = 0.9;
 
   private readonly ACCEPTED_ORDER_INDEXER_GRACE_POLLS = Math.max(
     1,
@@ -3114,7 +3113,7 @@ export class DydxV4Client extends AbstractDexClient {
     const configuredUtilization = Number((alert as any).decentrader?.entryRiskUtilization);
     const riskUtilization = Number.isFinite(configuredUtilization) && configuredUtilization > 0
       ? Math.max(0.5, Math.min(1, configuredUtilization))
-      : this.ENTRY_RISK_UTILIZATION;
+      : DEFAULT_ENTRY_RISK_UTILIZATION;
     const sizingRiskBudgetUsd = riskBudgetUsd * riskUtilization;
     const compatible = findRiskCompatibleEntry(
       book,
