@@ -4,7 +4,7 @@ import type { PurpleLineMarket } from '../services/purpleLineSetup';
 import { GREEN_RETEST_RISK_USD, greenRetestCandles, simulateGreenRetest } from './greenRetest';
 import { readRetestHistory } from './greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from './retestCosts';
-import { btcRetestSizing, type BtcRetestSizingPolicy } from './btcRetestSizing';
+import type { retestSizing } from './retestSizing';
 
 const HOUR = 3_600_000;
 // Match the dashboard-calibrated Excel snapshot without changing live parameters.
@@ -17,9 +17,8 @@ export function parseComboRetestModes(value: unknown): AutomaticEntryMode[] | un
   if (parsed.valid && parsed.modes.length >= 2 && parsed.modes.length === value.split(',').length) return parsed.modes;
 }
 
-export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[], budget?: number,
-  sizingPolicy?: BtcRetestSizingPolicy, equity?: number) {
-  const sizing = market === 'BTC-USD' && budget !== undefined ? btcRetestSizing(budget, sizingPolicy, equity) : undefined;
+export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[],
+  sizing?: ReturnType<typeof retestSizing>) {
   const green = readRetestHistory(market, 'green');
   const purple = readRetestHistory(market, 'purple');
   const atr = readRetestHistory(market, 'atr');
@@ -85,7 +84,7 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     summary: {
       market, strategy: 'combo', modes: [...modes], from, through, incompleteAt,
       historyCoverage: 'archive-only', candidateCount: signals.length, tradeCount: trades.length,
-      riskBudgetUsd: sizing ? budget! : GREEN_RETEST_RISK_USD, ...(sizing && { sizingScenario: sizing.scenario }),
+      riskBudgetUsd: sizing?.riskBudgetUsd ?? GREEN_RETEST_RISK_USD, ...(sizing && { sizingScenario: sizing.scenario }),
       skipped, skippedWhileOpen, skippedMinimumSize, missingDydxHours, tradeInterruptions,
       costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE, fundingThrough: funding.lastHour,
         partialFundingTrades: trades.filter(trade => (trade.costs?.missingFundingHours ?? 0) > 0).length }

@@ -4,29 +4,17 @@ export function selectDelayedNewest<T>(items: T[], delay: number): T | undefined
   return index >= 0 ? items[index] : undefined;
 }
 
-type EntryNotionalOptions = {
-  fixedUsdRisk: boolean;
-  desiredNotional: number;
-  collateralCappedNotional: number;
-  equityCappedNotional: number;
+export function evaluateEntryNotional(options: {
   riskCappedNotional: number;
   hardCollateralCappedNotional: number;
-};
-
-export function evaluateEntryNotional(options: EntryNotionalOptions) {
-  const keys = options.fixedUsdRisk
-    ? ['riskCappedNotional', 'hardCollateralCappedNotional'] as const
-    : ['desiredNotional', 'collateralCappedNotional', 'equityCappedNotional', 'riskCappedNotional'] as const;
-  const candidates = Array.from(keys, key => {
+}) {
+  const keys = ['riskCappedNotional', 'hardCollateralCappedNotional'] as const;
+  const candidates = keys.map(key => {
     const value = options[key];
     return { key, value: Number.isFinite(value) && value > 0 ? value : 0 };
   });
   const notional = Math.min(...candidates.map(candidate => candidate.value));
   return { notional, limitedBy: candidates.filter(candidate => candidate.value === notional).map(candidate => candidate.key) };
-}
-
-export function selectEntryNotional(options: EntryNotionalOptions): number {
-  return evaluateEntryNotional(options).notional;
 }
 
 export function allocateStepSizes(

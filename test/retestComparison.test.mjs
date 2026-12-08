@@ -27,7 +27,7 @@ test('does not imply a match for ambiguous, missing, stale or open evidence', ()
   assert.equal(compareRetestWithExecution({ ...trade, status: 'OPEN' }, [live]), undefined);
 });
 
-test('dashboard keeps the model in view and requests live data only on explicit authorized load', async () => {
+async function exerciseDashboard(sourceKey, market) {
   class Element {
     value = '';
     children = [];
@@ -44,6 +44,7 @@ test('dashboard keeps the model in view and requests live data only on explicit 
     replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ''; }
   }
   const html = await readFile(new URL('../public/decentrader_liquidity_timelapse.html', import.meta.url), 'utf8');
+  assert.ok(!html.includes('Huidige live-planner'));
   const nodes = new Map(Array.from(html.matchAll(/\bid="(btcTradeReplay|btcReplay\w+|manualOverrideToken)"/g),
     ([, id]) => [id, Object.assign(new Element(), { id })]));
   const model = { ...trade, id: 'fixture', entryPrice: 56716, exitPrice: 45240.195,
@@ -53,7 +54,7 @@ test('dashboard keeps the model in view and requests live data only on explicit 
   try {
     Object.assign(globalThis, {
       document: { getElementById: id => nodes.get(id), createElement: () => new Element() },
-      location: { search: '?source=open-v2' }, window: { addEventListener() {} },
+      location: { search: `?source=${sourceKey}` }, window: { addEventListener() {} },
       Option: class { constructor(textContent, value) { Object.assign(this, { textContent, value }); } },
       fetch: async (url, options) => {
         requests.push({ url, options });
@@ -63,20 +64,26 @@ test('dashboard keeps the model in view and requests live data only on explicit 
         }
         const query = new URL(url, 'https://fixture.invalid').searchParams;
         const sizingBudget = query.get('sizingBudget'), sizingPolicy = query.get('sizingPolicy'), equity = Number(query.get('sizingEquity'));
-        const result = sizingPolicy === 'risk-and-collateral' ? { ...model, size: 0.0043, costs: { ...model.costs, netPnlUsd: 49.1268 } }
-          : sizingBudget === '12' ? { ...model, size: 0.001, costs: { ...model.costs, netPnlUsd: 11.4248 } } : model;
-        return { ok: true, json: async () => ({ market: 'BTC-USD', strategy: 'atr', riskBudgetUsd: 12,
+        const result = sizingPolicy === 'risk-and-collateral'
+          ? { ...model, size: 0.0043, costs: { ...model.costs, netPnlUsd: 49.1268 } } : model;
+        return { ok: true, json: async () => ({ market, strategy: query.get('strategy'), riskBudgetUsd: 12,
           ...(sizingBudget && { sizingScenario: { equity, sizingPolicy, riskPct: Number(sizingBudget) / equity } }),
           trades: [result], trade: result, candles: [] }) };
       }
     });
     const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
     const source = (await readFile(url, 'utf8')).replace("'./retest-comparison.mjs'", JSON.stringify(new URL('./retest-comparison.mjs', url).href));
-    await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${market}`);
+    const sizing = nodes.get('btcReplaySizing');
+    assert.equal(sizing.value, 'risk-and-collateral');
+    assert.equal(nodes.get('btcReplaySizingInputs').hidden, false);
+    nodes.get('btcReplayTestRisk').value = '12';
     nodes.get('btcReplayStrategy').handlers.change({ target: { value: 'atr' } });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(requests.length, 2);
-    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('47,48'));
+    assert.ok(requests[0].url.includes('sizingPolicy=risk-and-collateral'));
+    assert.ok(requests[0].url.includes(`market=${market}`));
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('49,13'));
     const loadExecution = nodes.get('btcReplayLoadExecution').handlers.click;
     await loadExecution();
     assert.equal(requests.length, 2);
@@ -85,22 +92,21 @@ test('dashboard keeps the model in view and requests live data only on explicit 
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
     nodes.get('manualOverrideToken').value = 'fixture-token';
     await loadExecution();
-    assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
-    const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
-    assert.ok(cells.some(value => value.includes('11,49')));
-    assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
-    assert.equal(nodes.get('btcReplayExecution').hidden, false);
+    if (market === 'BTC-USD') {
+      assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
+      const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
+      assert.ok(cells.some(value => value.includes('11,49')));
+      assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
+      assert.equal(nodes.get('btcReplayExecution').hidden, false);
+    } else {
+      assert.equal(requests.length, 2);
+      assert.equal(nodes.get('btcReplayComparison').hidden, true);
+    }
 
-    nodes.get('btcReplayTestRisk').value = '12';
-    const sizing = nodes.get('btcReplaySizing');
-    sizing.value = 'live';
-    await sizing.handlers.change();
-    assert.ok(requests.at(-2).url.includes('sizingBudget=12'));
-    assert.ok(requests.at(-1).url.includes('sizingBudget=12'));
-    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('11,42'));
+    assert.ok(requests[0].url.includes('sizingBudget=12'));
+    assert.ok(requests[1].url.includes('sizingBudget=12'));
     assert.ok(nodes.get('btcReplayStatus').textContent.includes('$120 constant modelkapitaal'));
 
-    sizing.value = 'risk-and-collateral';
     nodes.get('btcReplaySizingEquity').value = '120';
     const basis = nodes.get('btcReplaySizingBasis');
     basis.value = 'usd';
@@ -114,7 +120,17 @@ test('dashboard keeps the model in view and requests live data only on explicit 
     assert.equal(requests.at(-2).url, usdRequest);
     assert.ok(requests.at(-1).url.includes('sizingPolicy=risk-and-collateral'));
     assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('49,13'));
+
+    sizing.value = '';
+    await sizing.handlers.change();
+    assert.ok(!requests.at(-2).url.includes('sizingBudget'));
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('47,48'));
   } finally {
     Object.assign(globalThis, previous);
   }
-});
+}
+
+for (const [sourceKey, market] of [['open-v2', 'BTC-USD'], ['open-v2-crv', 'CRV-USD']]) {
+  test(`${market} dashboard defaults to risk and collateral and limits real fill comparison to BTC`,
+    () => exerciseDashboard(sourceKey, market));
+}

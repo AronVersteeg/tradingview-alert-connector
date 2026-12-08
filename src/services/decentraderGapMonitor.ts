@@ -4195,36 +4195,8 @@ function buildTimelapsePayload(rows: DecentraderRow[], symbol: string): any {
   };
 }
 
-function sizingModeConfig(mode: string) {
-  return (
-    {
-      conservative: { targetMultiplier: 0.45, collateralUse: 0.45, equityLeverage: 3.0, minWeight: 0.04 },
-      balanced: { targetMultiplier: 0.75, collateralUse: 0.6, equityLeverage: 5.0, minWeight: 0.05 },
-      growth: { targetMultiplier: 1.0, collateralUse: 0.85, equityLeverage: 8.0, minWeight: 0.06 }
-    } as Record<
-      string,
-      { targetMultiplier: number; collateralUse: number; equityLeverage: number; minWeight: number }
-    >
-  )[mode] || { targetMultiplier: 1.0, collateralUse: 0.85, equityLeverage: 8.0, minWeight: 0.06 };
-}
-
-function effectiveTargetNotional(equity: number, mode: string): number {
-  const baseTarget = Math.max(50, Number(process.env.DECENTRADER_TRADE_BASE_NOTIONAL || 1000));
-  if (mode !== 'growth') return baseTarget;
-
-  const referenceEquity = Math.max(
-    1,
-    Number(process.env.DECENTRADER_TRADE_REFERENCE_EQUITY || equity || 1)
-  );
-  const compoundFactor = Math.pow(clamp(Math.max(0, equity) / referenceEquity, 0.25, 12), 0.35);
-  return baseTarget * compoundFactor;
-}
-
-function confidenceMultiplier(score: number): number {
-  if (score >= 85) return 1.25;
-  if (score >= 75) return 1;
-  if (score >= 65) return 0.75;
-  return 0.5;
+function sizingCollateralUse(mode: string): number {
+  return mode === 'conservative' ? 0.45 : mode === 'balanced' ? 0.6 : 0.85;
 }
 
 function decentraderAutoTradeEnabled(): boolean {
@@ -4722,7 +4694,7 @@ export function buildDirectionalPlan(
   zones: { longTp: TradeZone[]; shortTp: TradeZone[] },
   fallbackPrice: number,
   mode: string,
-  replayInputs?: { riskBudget: ReturnType<typeof decentraderTradeRiskBudget>; stopParameters?: FractalStopOptions['parameters'] }
+  options?: { riskBudget: ReturnType<typeof decentraderTradeRiskBudget>; stopParameters?: FractalStopOptions['parameters'] }
 ) {
   const isLong = direction === 'long';
   const rawTpZones = isLong ? zones.longTp : zones.shortTp;
@@ -4730,45 +4702,27 @@ export function buildDirectionalPlan(
   const marketPrice = marketInfo.oraclePrice || fallbackPrice;
   const tpZones = rawTpZones
     .filter((zone) => isLong ? zone.price > marketPrice : zone.price < marketPrice);
-  const stop = buildFractalStop(rows, frameIndex, direction, marketPrice, { enforceMinDistance: false, parameters: replayInputs?.stopParameters });
+  const stop = buildFractalStop(rows, frameIndex, direction, marketPrice, { enforceMinDistance: false, parameters: options?.stopParameters });
   const stopPrice = stop.valid ? stop.price : undefined;
   const equity = numberOrZero(account.equity);
   const freeCollateral = numberOrZero(account.freeCollateral);
   const marginFraction = Math.max(0.01, numberOrZero(marketInfo.initialMarginFraction) || 0.1);
   const stepSize = numberOrZero(marketInfo.stepSize) || 0.0001;
-  const targetNotional = effectiveTargetNotional(equity, mode);
-  const modeConfig = sizingModeConfig(mode);
   const mapScore = stopPrice
     ? mapScoreForDirection(direction, gap, alert, tpZones[0], marketPrice, stopPrice)
     : 0;
-  const weight = clamp((mapScore / 100) * 0.12, 0.04, 0.16);
-  const confidence = confidenceMultiplier(mapScore);
   const stopDistance = stopPrice ? Math.abs(marketPrice - stopPrice) : 0;
-  const stopRiskPct = stopDistance / Math.max(1, marketPrice);
-  const stopBrake = clamp(1 - Math.max(0, stopRiskPct - 0.035) / 0.16, 0.35, 1);
-  const desiredNotional = targetNotional * modeConfig.targetMultiplier * confidence * stopBrake;
-  const flatCollateral = Math.max(freeCollateral, equity * 0.8);
-  const collateralBudget = flatCollateral * modeConfig.collateralUse * Math.max(weight, modeConfig.minWeight);
-  const collateralCappedNotional = collateralBudget / marginFraction;
-  const equityCappedNotional = equity * modeConfig.equityLeverage * Math.max(weight, modeConfig.minWeight);
-  const riskBudget = replayInputs?.riskBudget ?? decentraderTradeRiskBudget(equity);
+  const stopRiskPct = marketPrice > 0 ? stopDistance / marketPrice : 0;
+  const riskBudget = options?.riskBudget ?? decentraderTradeRiskBudget(equity);
   const riskBudgetUsd = riskBudget.riskBudgetUsd;
   const riskCappedNotional =
     stop.valid && stopDistance > 0
       ? (riskBudgetUsd / stopDistance) * marketPrice
       : 0;
-  const hardCollateralBudget = Math.max(0, freeCollateral) * modeConfig.collateralUse;
+  const hardCollateralBudget = Math.max(0, freeCollateral) * sizingCollateralUse(mode);
   const hardCollateralCappedNotional = hardCollateralBudget / marginFraction;
-  const fixedUsdRiskSizing = riskBudget.source === 'fixed-usd';
-  const { notional, limitedBy } = evaluateEntryNotional({
-    fixedUsdRisk: fixedUsdRiskSizing,
-    desiredNotional,
-    collateralCappedNotional,
-    equityCappedNotional,
-    riskCappedNotional,
-    hardCollateralCappedNotional
-  });
-  const rawSize = notional / Math.max(1, marketPrice);
+  const { notional, limitedBy } = evaluateEntryNotional({ riskCappedNotional, hardCollateralCappedNotional });
+  const rawSize = marketPrice > 0 ? notional / marketPrice : 0;
   const size = floorToStep(rawSize, stepSize);
   const plannedStopRiskUsd = size * stopDistance;
   const minimumOrderRiskUsd = stop.valid ? stopDistance * stepSize : 0;
@@ -4846,32 +4800,23 @@ export function buildDirectionalPlan(
     })),
     sizing: {
       mode,
-      baseTargetNotional: Math.max(50, Number(process.env.DECENTRADER_TRADE_BASE_NOTIONAL || 1000)),
-      effectiveTargetNotional: targetNotional,
-      desiredNotional,
       notional: size * marketPrice,
       size,
       rawSize,
-      ...(replayInputs && { limitedBy }),
+      limitedBy,
       minimumOrderSize: stepSize,
       minimumOrderRiskUsd,
       minimumOrderRiskPctOfEquity,
-      equityFraction: weight,
       riskPct: riskBudget.riskPct,
       riskBudgetUsd,
       configuredRiskUsd: riskBudget.configuredRiskUsd,
       riskBudgetSource: riskBudget.source,
       riskBudgetCappedByPct: riskBudget.cappedByPct,
-      sizingPolicy: fixedUsdRiskSizing ? 'fixed-usd-risk' : 'legacy-capped',
+      sizingPolicy: 'risk-and-collateral' as const,
       plannedStopRiskUsd,
       riskBudgetUtilization: riskBudgetUsd > 0 ? plannedStopRiskUsd / riskBudgetUsd : 0,
       confidenceScore: mapScore,
-      confidenceMultiplier: confidence,
-      stopBrake,
       caps: {
-        collateralBudget,
-        collateralCappedNotional,
-        equityCappedNotional,
         riskCappedNotional,
         hardCollateralBudget,
         hardCollateralCappedNotional,

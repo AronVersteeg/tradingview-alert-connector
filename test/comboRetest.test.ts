@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { buildComboRetest, parseComboRetestModes } from '../src/research/comboRetest';
+import { retestSizing } from '../src/research/retestSizing';
 
 const modes = ['atr-purple', 'green', 'atr-purple-plus'] as const;
 const closedNet = (result: ReturnType<typeof buildComboRetest>) => result.trades
@@ -38,4 +39,17 @@ test('BTC honors order and keeps open P&L out of the closed Excel total', () => 
   expect(reference.trades.filter(trade => trade.status === 'OPEN')).toHaveLength(1);
   expect(closedNet(reference)).toBeCloseTo(372.79891571266137, 9);
   expect(closedNet(reversed)).toBeCloseTo(358.72, 2);
+});
+
+test('ZEC Combi uses the shared sizing scenario and aligns each modeled trade to the ZEC order step', () => {
+  const stepSize = 0.1;
+  const sizing = retestSizing('ZEC-USD', { initialMarginFraction: 0.2, stepSize, observedAt: '2026-12-08T09:00:00Z' }, 12, 120);
+  const { summary, trades } = buildComboRetest('ZEC-USD', modes, sizing);
+  expect(summary).toMatchObject({ market: 'ZEC-USD', riskBudgetUsd: 12, sizingScenario: { stepSize, equity: 120 } });
+  expect(trades.length).toBeGreaterThan(0);
+  for (const trade of trades) {
+    expect(trade.sizingEvidence?.referenceSource).toBe('candle-open');
+    expect(trade.size).toBeGreaterThanOrEqual(stepSize);
+    expect(trade.size / stepSize).toBeCloseTo(Math.round(trade.size / stepSize), 9);
+  }
 });

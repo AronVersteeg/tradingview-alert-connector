@@ -20,7 +20,8 @@ function init(market) {
   const sizingInputs = el('SizingInputs'), sizingEquity = el('SizingEquity'), sizingBasis = el('SizingBasis');
   const sizingBasisControls = el('SizingBasisControls'), sizingPct = el('SizingPct'), sizingPctControls = el('SizingPctControls');
   const testRiskControls = el('TestRiskControls');
-  sizingControls.hidden = market !== 'BTC-USD';
+  sizingControls.hidden = false;
+  sizing.value = 'risk-and-collateral';
   const status = el('Status'), host = el('Canvas'), cursor = el('Cursor'), play = el('Play');
   const playback = el('Playback'), time = el('Time'), legend = el('Legend');
   const comparison = el('Comparison'), loadExecution = el('LoadExecution');
@@ -77,11 +78,16 @@ function init(market) {
     return { budget, equity, sizingPolicy: sizing.value };
   }
 
-  function sizingSelectionChanged() {
-    sizingInputs.hidden = !sizing.value || market !== 'BTC-USD';
+  function updateSizingControls() {
+    sizingInputs.hidden = !sizing.value;
     sizingBasisControls.hidden = sizing.value !== 'risk-and-collateral';
     sizingPctControls.hidden = !percentBudget();
     testRiskControls.hidden = percentBudget();
+  }
+  updateSizingControls();
+
+  function sizingSelectionChanged() {
+    updateSizingControls();
     return showList();
   }
 
@@ -101,7 +107,7 @@ function init(market) {
     }
     if (id) query.set('id', id);
     let inputs;
-    if (market === 'BTC-USD' && (id ? list?.sizingScenario : sizing.value)) {
+    if (id ? list?.sizingScenario : sizing.value) {
       inputs = id ? { budget: list.riskBudgetUsd, equity: list.sizingScenario.equity,
         sizingPolicy: list.sizingScenario.sizingPolicy } : scenarioInputs();
       if (!inputs) throw new Error('Ongeldig modelkapitaal of risicobudget.');
@@ -117,6 +123,10 @@ function init(market) {
       Boolean(data.sizingScenario) !== Boolean(inputs) || inputs && (data.riskBudgetUsd !== inputs.budget ||
         data.sizingScenario?.equity !== inputs.equity || data.sizingScenario?.sizingPolicy !== inputs.sizingPolicy) ||
       modes && data.modes?.join(',') !== modes.join(',')) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
+    if (id && inputs && ['sizingMode', 'stepSize', 'initialMarginFraction'].some(key =>
+      data.sizingScenario[key] !== list.sizingScenario[key])) {
+      throw new Error('dYdX-marktspecificaties zijn gewijzigd. Laad de trades opnieuw.');
+    }
     return data;
   }
 
@@ -282,7 +292,6 @@ function init(market) {
       ['Positiegrootte (model)', `${quantity.format(trade.size * riskFactor)} ${asset}`],
       ...(trade.sizingEvidence ? [['Grootte vóór uitvoeringscheck', `${quantity.format(trade.sizingEvidence.requestedSize)} ${asset}`],
         ['Sizinglimiet', trade.sizingEvidence.limitedBy.map(cap => ({
-        desiredNotional: 'Doelnotional', collateralCappedNotional: 'Onderpand', equityCappedNotional: 'Equity',
         riskCappedNotional: 'Fractalrisico', hardCollateralCappedNotional: 'Vrij onderpand', executionRiskHeadroom: 'Risicobuffer bij uitvoering'
       })[cap] || cap).join(' / ')], ['Prijsreferentie sizing', `$${price.format(trade.sizingEvidence.referencePrice)} · ${
         trade.sizingEvidence.referenceSource === 'logged-indexer' ? 'dYdX-indexer uit live log' : 'geschat met uuropening'}`]] : []),
@@ -428,11 +437,10 @@ function init(market) {
       : data.costModel?.partialFundingTrades;
     const coverage = coverageText(data);
     const scenario = data.sizingScenario;
-    const sizingName = scenario?.sizingPolicy === 'risk-and-collateral' ? 'Risico + onderpand' : 'Huidige live-planner';
     status.textContent = [
       data.strategy === 'combo' ? `${scenario ? 'Archiefcombi' : 'Excel-archief'}: ${data.modes.join(',')} · totaal van gesloten trades` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
-      scenario ? `${sizingName} (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Geen historische account- of orderboekdata; prijsreferentie meestal geschat` : 'Budgetmodel zonder live-sizinglimieten',
+      scenario ? `Risico + onderpand (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Huidige dYdX-marktspecificaties; geen historisch onderpand of orderboek` : 'Budgetmodel zonder live-sizinglimieten',
       scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
       data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
       filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',

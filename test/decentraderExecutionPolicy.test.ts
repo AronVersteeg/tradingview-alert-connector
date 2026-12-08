@@ -1,8 +1,7 @@
 import {
   allocateStepSizes,
   evaluateEntryNotional,
-  selectDelayedNewest,
-  selectEntryNotional
+  selectDelayedNewest
 } from '../src/services/decentraderExecutionPolicy';
 import { buildDecentraderOrderAlert } from '../src/services/decentraderGapMonitor';
 
@@ -28,12 +27,8 @@ describe('Decentrader execution policy', () => {
     expect(sizes.reduce((total, size) => total + size, 0)).toBeCloseTo(0.0002, 8);
   });
 
-  test('fixed USD risk sizing is led by stop risk instead of soft map and equity caps', () => {
-    const notional = selectEntryNotional({
-      fixedUsdRisk: true,
-      desiredNotional: 500,
-      collateralCappedNotional: 350,
-      equityCappedNotional: 66,
+  test('notional is led by stop risk when there is enough collateral', () => {
+    const { notional } = evaluateEntryNotional({
       riskCappedNotional: 110,
       hardCollateralCappedNotional: 5800
     });
@@ -41,12 +36,8 @@ describe('Decentrader execution policy', () => {
     expect(notional).toBe(110);
   });
 
-  test('fixed USD risk sizing still respects hard available collateral', () => {
-    const notional = selectEntryNotional({
-      fixedUsdRisk: true,
-      desiredNotional: 500,
-      collateralCappedNotional: 350,
-      equityCappedNotional: 66,
+  test('notional still respects hard available collateral', () => {
+    const { notional } = evaluateEntryNotional({
       riskCappedNotional: 110,
       hardCollateralCappedNotional: 80
     });
@@ -55,8 +46,7 @@ describe('Decentrader execution policy', () => {
   });
 
   test('reports the binding zero cap rather than blaming the risk budget', () => {
-    expect(evaluateEntryNotional({ fixedUsdRisk: true, desiredNotional: 500,
-      collateralCappedNotional: 0, equityCappedNotional: 66, riskCappedNotional: 110, hardCollateralCappedNotional: 0 }))
+    expect(evaluateEntryNotional({ riskCappedNotional: 110, hardCollateralCappedNotional: 0 }))
       .toEqual({ notional: 0, limitedBy: ['hardCollateralCappedNotional'] });
   });
 
@@ -67,16 +57,4 @@ describe('Decentrader execution policy', () => {
     } }, 'test-signature')).toThrow(`ZEC-USD entry not sent: ${statusReason}`);
   });
 
-  test('percentage risk sizing preserves the existing soft caps', () => {
-    const notional = selectEntryNotional({
-      fixedUsdRisk: false,
-      desiredNotional: 500,
-      collateralCappedNotional: 350,
-      equityCappedNotional: 66,
-      riskCappedNotional: 110,
-      hardCollateralCappedNotional: 5800
-    });
-
-    expect(notional).toBe(66);
-  });
 });

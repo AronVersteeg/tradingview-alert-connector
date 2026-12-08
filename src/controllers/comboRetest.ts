@@ -1,25 +1,33 @@
 import { Router } from 'express';
 import { buildComboRetest, parseComboRetestModes } from '../research/comboRetest';
-import { parseBtcRetestSizingQuery } from '../research/btcRetestSizing';
+import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
 
 export const comboRetestRouter = Router();
 let cached: { key: string; result: ReturnType<typeof buildComboRetest> } | undefined;
 
-comboRetestRouter.get('/open-liquidity/v2/combo-retest', (req, res) => {
+comboRetestRouter.get('/open-liquidity/v2/combo-retest', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const market = (typeof req.query.market === 'string' ? req.query.market.toUpperCase() : '') as PurpleLineMarket;
   const modes = parseComboRetestModes(req.query.modes);
   const id = req.query.id;
-  const inputs = parseBtcRetestSizingQuery(req.query);
+  const inputs = parseRetestSizingQuery(req.query);
   if (!Object.prototype.hasOwnProperty.call(PURPLE_LINE_SETUPS, market) || !modes ||
     (id !== undefined && (typeof id !== 'string' || !/^\d{13}$/.test(id))) ||
-    inputs === null || (inputs && market !== 'BTC-USD')) {
+    inputs === null) {
     return res.status(400).send({ error: 'Invalid market, combination or trade.' });
   }
+  let sizing;
+  if (inputs) {
+    try {
+      sizing = retestSizing(market, await loadRetestMarketTerms(market), inputs.budget, inputs.equity);
+    } catch {
+      return res.status(503).send({ error: `${market} dYdX margin and order step unavailable.` });
+    }
+  }
   try {
-    const key = `${market}|${modes.join(',')}|${inputs ? `${inputs.sizingPolicy}:${inputs.budget}:${inputs.equity}` : 'model'}`;
-    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, inputs?.budget, inputs?.sizingPolicy, inputs?.equity) };
+    const key = `${market}|${modes.join(',')}|${sizing?.cacheKey ?? 'model'}`;
+    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, sizing) };
     const { summary, trades, candles } = cached.result;
     if (!id) return res.send({ ...summary, trades: trades.map(
       ({ id, entryMode, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
