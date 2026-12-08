@@ -1623,8 +1623,30 @@
           <input id="btcReplayCombo" type="text" autocomplete="off" spellcheck="false" maxlength="100">
         </label>
         <label id="btcReplaySizingControls" class="btc-replay-sizing-switch" hidden>
-          <input id="btcReplaySizing" type="checkbox"> Live-sizing (historisch scenario)
+          Sizingmodel
+          <select id="btcReplaySizing">
+            <option value="">Budgetmodel</option>
+            <option value="live">Huidige live-planner</option>
+            <option value="risk-and-collateral">Risico + onderpand</option>
+          </select>
         </label>
+        <div id="btcReplaySizingInputs" class="btc-replay-risk" hidden>
+          <label class="btc-replay-risk-box" for="btcReplaySizingEquity">
+            Modelkapitaal $
+            <input id="btcReplaySizingEquity" type="text" inputmode="decimal" autocomplete="off" maxlength="10">
+          </label>
+          <label id="btcReplaySizingBasisControls" class="btc-replay-sizing-switch" hidden>
+            Budgetbron
+            <select id="btcReplaySizingBasis">
+              <option value="usd">Bedrag ($)</option>
+              <option value="percent">Percentage</option>
+            </select>
+          </label>
+          <label id="btcReplaySizingPctControls" class="btc-replay-risk-box" for="btcReplaySizingPct" hidden>
+            Risico %
+            <input id="btcReplaySizingPct" type="text" inputmode="decimal" autocomplete="off" value="10" maxlength="6">
+          </label>
+        </div>
         <button type="button" id="btcReplayLoad">Trades laden</button>
         <select id="btcReplayYear" class="btc-replay-year" aria-label="P&amp;L filteren op jaar" hidden>
           <option value="">Alle jaren</option>
@@ -1638,7 +1660,7 @@
             <span id="btcReplayBaseRiskLabel">Modelbudget</span>
             <output id="btcReplayBaseRisk" aria-labelledby="btcReplayBaseRiskLabel"></output>
           </div>
-          <label class="btc-replay-risk-box" for="btcReplayTestRisk">
+          <label id="btcReplayTestRiskControls" class="btc-replay-risk-box" for="btcReplayTestRisk">
             Testbudget $
             <input id="btcReplayTestRisk" type="text" inputmode="decimal" autocomplete="off" maxlength="12">
           </label>

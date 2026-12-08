@@ -17,6 +17,9 @@ function init(market) {
   const riskControls = el('RiskControls'), baseRisk = el('BaseRisk'), testRisk = el('TestRisk');
   const riskError = el('RiskError');
   const sizing = el('Sizing'), sizingControls = el('SizingControls');
+  const sizingInputs = el('SizingInputs'), sizingEquity = el('SizingEquity'), sizingBasis = el('SizingBasis');
+  const sizingBasisControls = el('SizingBasisControls'), sizingPct = el('SizingPct'), sizingPctControls = el('SizingPctControls');
+  const testRiskControls = el('TestRiskControls');
   sizingControls.hidden = market !== 'BTC-USD';
   const status = el('Status'), host = el('Canvas'), cursor = el('Cursor'), play = el('Play');
   const playback = el('Playback'), time = el('Time'), legend = el('Legend');
@@ -57,10 +60,29 @@ function init(market) {
   }
   showStrategy();
 
-  function scenarioRiskValue() {
-    const raw = testRisk.value.trim().replace(',', '.');
-    const budget = raw ? Number(raw) : 15;
-    return (!raw || /^\d+(?:\.\d{0,2})?$/.test(raw)) && budget >= 0.01 && budget <= 10_000 ? budget : undefined;
+  const percentBudget = () => sizing.value === 'risk-and-collateral' && sizingBasis.value === 'percent';
+
+  function decimal(raw) {
+    return /^\d+(?:[.,]\d{0,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+  }
+
+  function scenarioInputs() {
+    const rawBudget = testRisk.value.trim(), rawEquity = sizingEquity.value.trim();
+    const usd = rawBudget ? decimal(rawBudget) : 15;
+    const equity = rawEquity ? decimal(rawEquity) : Math.round((Number.isFinite(usd) ? usd : 15) * 1000) / 100;
+    const pct = decimal(sizingPct.value.trim());
+    const budget = percentBudget() ? Math.round(equity * pct) / 100 : usd;
+    if (!(equity >= 0.01 && equity <= 100_000 && budget >= 0.01 && budget <= Math.min(10_000, equity)) ||
+        (percentBudget() && !(pct > 0 && pct <= 100))) return;
+    return { budget, equity, sizingPolicy: sizing.value };
+  }
+
+  function sizingSelectionChanged() {
+    sizingInputs.hidden = !sizing.value || market !== 'BTC-USD';
+    sizingBasisControls.hidden = sizing.value !== 'risk-and-collateral';
+    sizingPctControls.hidden = !percentBudget();
+    testRiskControls.hidden = percentBudget();
+    return showList();
   }
 
   async function read(id) {
@@ -78,18 +100,22 @@ function init(market) {
       query.set('modes', modes.join(','));
     }
     if (id) query.set('id', id);
-    let scenarioBudget;
-    if (market === 'BTC-USD' && (id ? list?.sizingScenario : sizing.checked)) {
-      scenarioBudget = id ? list.riskBudgetUsd : scenarioRiskValue();
-      if (scenarioBudget === undefined) throw new Error('Ongeldig testbudget voor live-sizing.');
-      query.set('sizingBudget', String(scenarioBudget));
+    let inputs;
+    if (market === 'BTC-USD' && (id ? list?.sizingScenario : sizing.value)) {
+      inputs = id ? { budget: list.riskBudgetUsd, equity: list.sizingScenario.equity,
+        sizingPolicy: list.sizingScenario.sizingPolicy } : scenarioInputs();
+      if (!inputs) throw new Error('Ongeldig modelkapitaal of risicobudget.');
+      query.set('sizingBudget', String(inputs.budget));
+      query.set('sizingEquity', String(inputs.equity));
+      query.set('sizingPolicy', inputs.sizingPolicy);
     }
     const endpoint = selectedStrategy === 'combo' ? 'combo-retest' : 'green-retest';
     const response = await fetch(`/open-liquidity/v2/${endpoint}?${query}`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`${asset} ${label}-retest tijdelijk niet beschikbaar.`);
     const data = await response.json();
     if (data.market !== market || data.strategy !== selectedStrategy ||
-      Boolean(data.sizingScenario) !== (scenarioBudget !== undefined) || scenarioBudget !== undefined && data.riskBudgetUsd !== scenarioBudget ||
+      Boolean(data.sizingScenario) !== Boolean(inputs) || inputs && (data.riskBudgetUsd !== inputs.budget ||
+        data.sizingScenario?.equity !== inputs.equity || data.sizingScenario?.sizingPolicy !== inputs.sizingPolicy) ||
       modes && data.modes?.join(',') !== modes.join(',')) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
     return data;
   }
@@ -254,9 +280,10 @@ function init(market) {
       ['Sizing-SL', '$' + price.format(trade.sizingStop)],
       ['Initiële SL', '$' + price.format(trade.initialStop)],
       ['Positiegrootte (model)', `${quantity.format(trade.size * riskFactor)} ${asset}`],
-      ...(trade.sizingEvidence ? [['Sizinglimiet', trade.sizingEvidence.limitedBy.map(cap => ({
+      ...(trade.sizingEvidence ? [['Grootte vóór uitvoeringscheck', `${quantity.format(trade.sizingEvidence.requestedSize)} ${asset}`],
+        ['Sizinglimiet', trade.sizingEvidence.limitedBy.map(cap => ({
         desiredNotional: 'Doelnotional', collateralCappedNotional: 'Onderpand', equityCappedNotional: 'Equity',
-        riskCappedNotional: 'Fractalrisico', executionRiskHeadroom: 'Risicobuffer bij uitvoering'
+        riskCappedNotional: 'Fractalrisico', hardCollateralCappedNotional: 'Vrij onderpand', executionRiskHeadroom: 'Risicobuffer bij uitvoering'
       })[cap] || cap).join(' / ')], ['Prijsreferentie sizing', `$${price.format(trade.sizingEvidence.referencePrice)} · ${
         trade.sizingEvidence.referenceSource === 'logged-indexer' ? 'dYdX-indexer uit live log' : 'geschat met uuropening'}`]] : []),
       ['Initieel prijsrisico (model)', '$' + price.format(trade.riskUsd * riskFactor)],
@@ -401,10 +428,11 @@ function init(market) {
       : data.costModel?.partialFundingTrades;
     const coverage = coverageText(data);
     const scenario = data.sizingScenario;
+    const sizingName = scenario?.sizingPolicy === 'risk-and-collateral' ? 'Risico + onderpand' : 'Huidige live-planner';
     status.textContent = [
       data.strategy === 'combo' ? `${scenario ? 'Archiefcombi' : 'Excel-archief'}: ${data.modes.join(',')} · totaal van gesloten trades` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
-      scenario ? `Live-sizing scenario: $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; 10% budget. Geen historische account- of orderboekdata; prijsreferentie meestal geschat` : 'Budgetmodel zonder live-sizinglimieten',
+      scenario ? `${sizingName} (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Geen historische account- of orderboekdata; prijsreferentie meestal geschat` : 'Budgetmodel zonder live-sizinglimieten',
       scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
       data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
       filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',
@@ -513,9 +541,9 @@ function init(market) {
   }
 
   async function showList() {
-    if (sizing.checked && scenarioRiskValue() === undefined) {
-      testRisk.setAttribute('aria-invalid', 'true');
-      status.textContent = 'Gebruik voor live-sizing een testbudget van $0,01 tot $10.000.';
+    if (sizing.value && !scenarioInputs()) {
+      riskControls.hidden = false;
+      status.textContent = 'Ongeldig modelkapitaal of risicobudget. Budget: $0,01 tot $10.000 en niet hoger dan het modelkapitaal.';
       return;
     }
     testRisk.removeAttribute('aria-invalid');
@@ -535,6 +563,7 @@ function init(market) {
         resultYear: trade.status === 'CLOSED' && Number.isFinite(trade.closedAt) ? exitYear.format(trade.closedAt) : undefined })) };
       baseRisk.value = '$' + price.format(list.riskBudgetUsd);
       testRisk.placeholder = price.format(list.riskBudgetUsd);
+      if (list.sizingScenario) sizingEquity.placeholder = price.format(list.sizingScenario.equity);
       riskControls.hidden = false;
       populateYears();
       await applyYearFilter();
@@ -557,9 +586,12 @@ function init(market) {
   });
   year.addEventListener('change', applyYearFilter);
   select.addEventListener('change', showTrade);
-  sizing.addEventListener('change', showList);
-  testRisk.addEventListener('input', () => { if (!sizing.checked) applyRiskScenario(); });
-  testRisk.addEventListener('change', () => { if (sizing.checked) showList(); });
+  sizing.addEventListener('change', sizingSelectionChanged);
+  sizingBasis.addEventListener('change', sizingSelectionChanged);
+  sizingEquity.addEventListener('change', showList);
+  sizingPct.addEventListener('change', showList);
+  testRisk.addEventListener('input', () => { if (!sizing.value) applyRiskScenario(); });
+  testRisk.addEventListener('change', () => { if (sizing.value) showList(); });
   cursor.addEventListener('input', () => { pause(); render(true); });
   play.addEventListener('click', () => {
     if (timer) return pause();

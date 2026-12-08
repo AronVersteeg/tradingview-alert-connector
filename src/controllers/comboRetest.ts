@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { buildComboRetest, parseComboRetestModes } from '../research/comboRetest';
-import { btcRetestSizingBudget } from '../research/btcRetestSizing';
+import { parseBtcRetestSizingQuery } from '../research/btcRetestSizing';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
 
 export const comboRetestRouter = Router();
@@ -11,15 +11,15 @@ comboRetestRouter.get('/open-liquidity/v2/combo-retest', (req, res) => {
   const market = (typeof req.query.market === 'string' ? req.query.market.toUpperCase() : '') as PurpleLineMarket;
   const modes = parseComboRetestModes(req.query.modes);
   const id = req.query.id;
-  const budget = btcRetestSizingBudget(req.query.sizingBudget);
+  const inputs = parseBtcRetestSizingQuery(req.query);
   if (!Object.prototype.hasOwnProperty.call(PURPLE_LINE_SETUPS, market) || !modes ||
     (id !== undefined && (typeof id !== 'string' || !/^\d{13}$/.test(id))) ||
-    (req.query.sizingBudget !== undefined && (market !== 'BTC-USD' || budget === undefined))) {
+    inputs === null || (inputs && market !== 'BTC-USD')) {
     return res.status(400).send({ error: 'Invalid market, combination or trade.' });
   }
   try {
-    const key = `${market}|${modes.join(',')}|${budget ?? 'model'}`;
-    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, budget) };
+    const key = `${market}|${modes.join(',')}|${inputs ? `${inputs.sizingPolicy}:${inputs.budget}:${inputs.equity}` : 'model'}`;
+    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, inputs?.budget, inputs?.sizingPolicy, inputs?.equity) };
     const { summary, trades, candles } = cached.result;
     if (!id) return res.send({ ...summary, trades: trades.map(
       ({ id, entryMode, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>

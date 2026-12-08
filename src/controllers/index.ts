@@ -15,7 +15,7 @@ import {
   fetchDydxHourlyCandlesForMarket
 } from '../services/decentraderGapMonitor';
 import { retestFractalRows } from '../research/greenRetest';
-import { btcRetestSizing, btcRetestSizingBudget } from '../research/btcRetestSizing';
+import { btcRetestSizing, parseBtcRetestSizingQuery } from '../research/btcRetestSizing';
 import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, readRetestHistory, recentAtrRetest } from '../research/greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
 import { archivedContinuation, canBridgeContinuation, greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
@@ -1032,12 +1032,12 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
   if (view !== undefined && (id !== undefined || !(view === 'trade-markers' || view === 'loss-markers' || view === 'markers' && usesAtr))) {
     return res.status(400).send({ error: 'Invalid retest view.' });
   }
-  const budget = btcRetestSizingBudget(req.query.sizingBudget);
-  if (req.query.sizingBudget !== undefined && (market !== 'BTC-USD' || legacyBtc || view !== undefined || budget === undefined)) {
+  const inputs = parseBtcRetestSizingQuery(req.query);
+  if (inputs === null || (inputs && (market !== 'BTC-USD' || legacyBtc || view !== undefined))) {
     return res.status(400).send({ error: 'Invalid BTC sizing scenario.' });
   }
-  const sizing = budget === undefined ? undefined : btcRetestSizing(budget);
-  const cacheKey = `${market}|${mode}${sizing ? `|sizing:${budget}` : ''}`;
+  const sizing = inputs && btcRetestSizing(inputs.budget, inputs.sizingPolicy, inputs.equity);
+  const cacheKey = `${market}|${mode}${inputs ? `|${inputs.sizingPolicy}:${inputs.budget}:${inputs.equity}` : ''}`;
   const caches = sizing ? sizingRetestCaches : greenRetestCaches;
   const cacheLimit = sizing ? 2 : GREEN_RETEST_CACHE_LIMIT;
   const now = Date.now();
@@ -1108,7 +1108,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
       lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });
-    const summary = { ...coverage, ...(sizing && { sizingScenario: sizing.scenario, riskBudgetUsd: budget }),
+    const summary = { ...coverage, ...(inputs && sizing && { sizingScenario: sizing.scenario, riskBudgetUsd: inputs.budget }),
       tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
       fundingThrough: funding?.lastHour,
       partialFundingTrades: settled.filter(trade => trade.costs && trade.costs.missingFundingHours > 0).length } };

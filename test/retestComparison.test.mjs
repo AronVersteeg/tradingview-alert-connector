@@ -61,10 +61,13 @@ test('dashboard keeps the model in view and requests live data only on explicit 
           if (options.headers['X-Webhook-Token'] !== 'fixture-token') return { ok: false, status: 401 };
           return { ok: true, json: async () => ({ trades: [live] }) };
         }
-        const sizingBudget = new URL(url, 'https://fixture.invalid').searchParams.get('sizingBudget');
-        const result = sizingBudget === '12' ? { ...model, size: 0.001, costs: { ...model.costs, netPnlUsd: 11.4248 } } : model;
+        const query = new URL(url, 'https://fixture.invalid').searchParams;
+        const sizingBudget = query.get('sizingBudget'), sizingPolicy = query.get('sizingPolicy'), equity = Number(query.get('sizingEquity'));
+        const result = sizingPolicy === 'risk-and-collateral' ? { ...model, size: 0.0043, costs: { ...model.costs, netPnlUsd: 49.1268 } }
+          : sizingBudget === '12' ? { ...model, size: 0.001, costs: { ...model.costs, netPnlUsd: 11.4248 } } : model;
         return { ok: true, json: async () => ({ market: 'BTC-USD', strategy: 'atr', riskBudgetUsd: 12,
-          ...(sizingBudget && { sizingScenario: { equity: 120 } }), trades: [result], trade: result, candles: [] }) };
+          ...(sizingBudget && { sizingScenario: { equity, sizingPolicy, riskPct: Number(sizingBudget) / equity } }),
+          trades: [result], trade: result, candles: [] }) };
       }
     });
     const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
@@ -90,12 +93,27 @@ test('dashboard keeps the model in view and requests live data only on explicit 
 
     nodes.get('btcReplayTestRisk').value = '12';
     const sizing = nodes.get('btcReplaySizing');
-    sizing.checked = true;
+    sizing.value = 'live';
     await sizing.handlers.change();
     assert.ok(requests.at(-2).url.includes('sizingBudget=12'));
     assert.ok(requests.at(-1).url.includes('sizingBudget=12'));
     assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('11,42'));
     assert.ok(nodes.get('btcReplayStatus').textContent.includes('$120 constant modelkapitaal'));
+
+    sizing.value = 'risk-and-collateral';
+    nodes.get('btcReplaySizingEquity').value = '120';
+    const basis = nodes.get('btcReplaySizingBasis');
+    basis.value = 'usd';
+    await sizing.handlers.change();
+    const usdRequest = requests.at(-2).url;
+    assert.ok(usdRequest.includes('sizingPolicy=risk-and-collateral'));
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('49,13'));
+    basis.value = 'percent';
+    nodes.get('btcReplaySizingPct').value = '10';
+    await basis.handlers.change();
+    assert.equal(requests.at(-2).url, usdRequest);
+    assert.ok(requests.at(-1).url.includes('sizingPolicy=risk-and-collateral'));
+    assert.ok(nodes.get('btcReplayTrade').options[0].textContent.includes('49,13'));
   } finally {
     Object.assign(globalThis, previous);
   }

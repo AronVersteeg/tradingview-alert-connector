@@ -1,4 +1,4 @@
-import { btcRetestSizing, btcRetestSizingBudget } from '../src/research/btcRetestSizing';
+import { btcRetestSizing, btcRetestSizingBudget, parseBtcRetestSizingQuery } from '../src/research/btcRetestSizing';
 import { simulateGreenRetest, type RetestContext } from '../src/research/greenRetest';
 
 const HOUR = 3_600_000;
@@ -36,7 +36,40 @@ test('only uses logged reference for the exact signal hour and labels other hist
   expect(trade.sizingEvidence?.referenceSource).toBe('candle-open');
 });
 
+test('alternative uses either budget source with the same caps and existing protective stop', () => {
+  const { rows, context } = fixture();
+  const run = (budget: number) => simulateGreenRetest(rows, context, btcRetestSizing(budget, 'risk-and-collateral', 120).policy);
+  const [fixed] = run(12).trades;
+  const [percentage] = run(120 * 0.1).trades;
+  expect(fixed).toEqual(percentage);
+  expect(fixed).toMatchObject({ size: 0.0043, initialStop: 58630, sizingStop: 59603.544,
+    sizingEvidence: { requestedSize: 0.0043, limitedBy: ['riskCappedNotional'] } });
+  expect(run(12.27).trades[0].size).toBe(0.0044);
+  expect(run(0.01)).toMatchObject({ trades: [], skippedMinimumSize: 1 });
+
+  const widerExecutionStop = rows.map((row, i) => i === 5 ? { ...row, openRef: 59400, highRef: 59410 } : row);
+  expect(simulateGreenRetest(widerExecutionStop, context, btcRetestSizing(12, 'risk-and-collateral', 120).policy).trades[0])
+    .toMatchObject({ size: 0.004, sizingEvidence: { requestedSize: 0.0043,
+      limitedBy: ['riskCappedNotional', 'executionRiskHeadroom'] } });
+});
+
+test('alternative keeps the hard collateral cap and remains aligned to the order step', () => {
+  const { rows, context } = fixture(close - HOUR);
+  const result = btcRetestSizing(12, 'risk-and-collateral', 12).policy.planEntry!({ known: rows.slice(0, -1),
+    signal: context.signals[0], entryPrice: 59510 });
+  expect(result.limitedBy).toEqual(['hardCollateralCappedNotional']);
+  expect(result.size).toBe(0.0085);
+});
+
 test('limits scenario budget to explicit bounded decimal inputs', () => {
   expect(btcRetestSizingBudget('12.27')).toBe(12.27);
   for (const bad of [12, '0', '10000.01', '0.001', '1e3', ['12']]) expect(btcRetestSizingBudget(bad)).toBeUndefined();
+  expect(parseBtcRetestSizingQuery({})).toBeUndefined();
+  expect(parseBtcRetestSizingQuery({ sizingBudget: '12' })).toEqual({ budget: 12, equity: 120, sizingPolicy: 'live' });
+  expect(parseBtcRetestSizingQuery({ sizingBudget: '12.27', sizingEquity: '120', sizingPolicy: 'risk-and-collateral' }))
+    .toEqual({ budget: 12.27, equity: 120, sizingPolicy: 'risk-and-collateral' });
+  for (const query of [{ sizingPolicy: 'risk-and-collateral' }, { sizingBudget: '12', sizingEquity: '11' },
+    { sizingBudget: '12', sizingPolicy: ['live'] }, { sizingBudget: '12', sizingEquity: '1e2' }]) {
+    expect(parseBtcRetestSizingQuery(query)).toBeNull();
+  }
 });
