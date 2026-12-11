@@ -12,13 +12,11 @@ import {
 import {
   btcCoinGlassWhaleSnapshot,
   decentraderGapMonitor,
-  fetchDydxHourlyCandlesForMarket
 } from '../services/decentraderGapMonitor';
-import { retestFractalRows } from '../research/greenRetest';
 import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
-import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, readRetestHistory, recentAtrRetest } from '../research/greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
-import { archivedContinuation, canBridgeContinuation, greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
+import { greenContinuationMarkers } from '../research/greenContinuation';
+import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } from '../research/retestTracking';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
   coinGlassEthWhaleCollector,
@@ -73,7 +71,7 @@ import { binanceCooldownHttpResponse, binanceHttpStatus } from '../services/bina
 import { binanceHourlyCloseFeed } from '../services/binanceHourlyCloseFeed';
 import { TradingStartupHold } from '../services/tradingStartupHold';
 import { btcSpotChartRouter } from './btcSpotChart';
-import { comboRetestRouter } from './comboRetest';
+import { createComboRetestRouter } from './comboRetest';
 import { createBtcGapProjectionHistoryRouter } from './btcGapProjectionHistory';
 import { BtcGapProjectionRecovery } from '../services/btcGapProjectionRecovery';
 import { binanceMonthlyFractalsRouter } from './binanceMonthlyFractals';
@@ -983,32 +981,45 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
   }
 });
 
-type GreenRetestResult = ReturnType<typeof buildGreenRetestWithHistory>;
-type GreenRetestCache = { expires: number; retryAt: number; data?: GreenRetestResult; pending?: Promise<GreenRetestResult> };
+type TrackedRetest = ReturnType<typeof buildTrackedSingleRetest>;
+type GreenRetestCache = { expires: number; retryAt: number; data?: TrackedRetest; pending?: Promise<TrackedRetest> };
 const greenRetestCaches = new Map<string, GreenRetestCache>();
 const sizingRetestCaches = new Map<string, GreenRetestCache>();
 const GREEN_RETEST_CACHE_LIMIT = 8;
+const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
+  readTrackingReplay(market, () => {
+    const collector = openLiquidityV2CollectorForMarket(market);
+    if (collector?.getStatus().liveReplayReady) return collector.getPayload();
+  }, archivedOnly);
+
 router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;
   if (!purpleLineSetupForMarket(market)) return res.status(400).send({ error: 'Unknown Spot market.' });
   try {
-    const archive = archivedContinuation(market);
-    const collector = openLiquidityV2CollectorForMarket(market);
-    const live = await (async () => {
-      if (!collector?.getStatus().liveReplayReady) return;
-      const payload = await collector.getPayload();
-      return readRecentContinuation(market, payload, Date.now());
-    })().catch(() => undefined);
-    const { signals, ...coverage } = greenContinuationMarkers(archive, live);
-    return res.send({ market, ...coverage, markers: signals.map(({ time, closedAt, direction, close, edge }) =>
+    const { series, tracking } = await dashboardTracking(market);
+    const { signals, ...coverage } = greenContinuationMarkers({ green: series.green.context, purple: series.purple.context });
+    return res.send({ market, ...coverage, archivedThrough: tracking.archivedThrough, tracking, markers: signals.map(({ time, closedAt, direction, close, edge }) =>
       ({ time, closedAt, direction, close, edge })) });
   } catch {
     return res.status(503).send({ error: `${market} Green direction history temporarily unavailable.` });
   }
 });
 
-router.use(comboRetestRouter);
+router.use(createComboRetestRouter(dashboardTracking));
+
+router.get('/open-liquidity/v2/retest-coverage', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;
+  if (!purpleLineSetupForMarket(market)) return res.status(400).send({ error: 'Unknown Spot market.' });
+  try {
+    const { series, tracking } = await dashboardTracking(market, req.query.window === 'archive');
+    return res.send({ market, from: series.green.context.from, ...tracking,
+      expectedThrough: expectedClosedThrough(), current: tracking.verifiedThrough >= expectedClosedThrough() && !tracking.issue });
+  } catch {
+    return res.status(503).send({ error: 'Verified replay coverage unavailable.' });
+  }
+});
 
 router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-retest'], async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1023,9 +1034,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     return res.status(400).send({ error: 'Invalid retest strategy.' });
   }
   const mode = strategy;
-  const plus = mode === 'atr-purple-plus';
   const usesAtr = mode === 'atr' || mode === 'atr-purple';
-  const usesPurple = mode === 'purple' || mode === 'atr-purple' || plus;
   const id = req.query.id;
   if (id !== undefined && (typeof id !== 'string' || !/^\d{13}$/.test(id))) return res.status(400).send({ error: 'Invalid trade.' });
   const view = req.query.view;
@@ -1033,7 +1042,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     return res.status(400).send({ error: 'Invalid retest view.' });
   }
   const inputs = parseRetestSizingQuery(req.query);
-  if (inputs === null || (inputs && (legacyBtc || view !== undefined))) {
+  const window = req.query.window;
+  if (inputs === null || (inputs && legacyBtc) || (window !== undefined && window !== 'archive')) {
     return res.status(400).send({ error: 'Invalid sizing scenario.' });
   }
   let sizing;
@@ -1044,7 +1054,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       return res.status(503).send({ error: `${market} dYdX margin and order step unavailable.` });
     }
   }
-  const cacheKey = `${market}|${mode}|${sizing?.cacheKey ?? 'model'}`;
+  const cacheKey = `${market}|${mode}|${window ?? 'recent'}|${sizing?.cacheKey ?? 'model'}`;
   const caches = sizing ? sizingRetestCaches : greenRetestCaches;
   const cacheLimit = sizing ? 2 : GREEN_RETEST_CACHE_LIMIT;
   const now = Date.now();
@@ -1070,30 +1080,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (!cache.data || cache.expires <= now) {
       if (now < cache.retryAt) throw new Error('Replay source cooling down.');
       cache.pending ??= (async () => {
-        const history = readRetestHistory(market, plus ? 'purple' : mode);
-        const parentHistory = plus ? readRetestHistory(market, 'atr-purple') : undefined;
-        const archive = usesPurple ? undefined : archivedContinuation(market)?.purple;
-        const archiveReady = Boolean(history && (!plus || parentHistory));
-        const historyOnly = () => plus ? buildAtrPurplePlusWithHistory(history, parentHistory, undefined, undefined, sizing?.policy)
-          : buildGreenRetestWithHistory(history, undefined, mode, { archive }, undefined, sizing?.policy);
-        try {
-          const collector = openLiquidityV2CollectorForMarket(market);
-          if (!collector?.getStatus().liveReplayReady) throw new Error(`${market} Spot replica is warming up.`);
-          const payload = await collector.getPayload();
-          const observedAt = Date.now();
-          const replicaThrough = Number(payload.frames?.at(-1)?.startedAtMs) + 3_600_000;
-          if (archiveReady && history && replicaThrough <= history.context.through) return historyOnly();
-          const { green, purple } = await readRecentContinuation(market, payload, observedAt);
-          const context = usesPurple ? purple : green;
-          const rows = retestFractalRows(market, await fetchDydxHourlyCandlesForMarket(market), observedAt);
-          const recent = { context, rows };
-          if (plus) return buildAtrPurplePlusWithHistory(history, parentHistory, recent, recentAtrRetest(recent, payload.frames), sizing?.policy);
-          return buildGreenRetestWithHistory(history, usesAtr ? recentAtrRetest(recent, payload.frames) : recent, mode,
-            { archive, recent: purple, bridge: Boolean(archive && canBridgeContinuation(archive, purple)) }, undefined, sizing?.policy);
-        } catch (error) {
-          if (!archiveReady) throw error;
-          return historyOnly();
-        }
+        return buildTrackedSingleRetest(await dashboardTracking(market, window === 'archive'), mode, sizing?.policy);
       })().then(data => {
         cache.expires = Date.now() + 60_000;
         cache.data = data;
@@ -1104,18 +1091,22 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       }).finally(() => { cache.pending = undefined; });
       await cache.pending;
     }
-    const { candles, trades, atrMarkers, spotMarkers, ...coverage } = cache.data!;
-    const funding = readRetestFunding(market);
+    const { result, tracking, tail, awaiting, skippedSignals } = cache.data!;
+    const { candles, trades, atrMarkers, spotMarkers, ...coverage } = result;
+    const funding = readRetestFunding(market, tail);
     const settled = trades.map(trade => ({ ...trade, costs: estimateRetestCosts(trade, funding) }));
     const losses = new Set(settled.filter(trade => trade.status === 'CLOSED' && trade.costs && trade.costs.netPnlUsd < 0)
       .map(trade => trade.signalAt / 1000));
     if (view === 'trade-markers') return res.send({ market, strategy: mode, from: coverage.from,
-      through: coverage.through, incompleteAt: coverage.incompleteAt, symbol: PURPLE_LINE_SETUPS[market].symbol,
-      venue: 'Binance Spot', interval: '1h', markers: spotMarkers.map(marker => ({ ...marker, loss: losses.has(marker.time) })) });
+      through: coverage.through, incompleteAt: coverage.incompleteAt, symbol: PURPLE_LINE_SETUPS[market].symbol, tracking,
+      venue: 'Binance Spot', interval: '1h', markers: [...spotMarkers.map(marker => ({ ...marker, loss: losses.has(marker.time) })),
+        ...awaiting.map(({ time, closedAt, direction, close }) => ({ time, closedAt, direction, close, loss: false, pending: true }))] });
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
       lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });
-    const summary = { ...coverage, ...(sizing && { sizingScenario: sizing.scenario, riskBudgetUsd: sizing.riskBudgetUsd }),
+    const summary = { ...coverage, historyCoverage: tracking.historyCoverage, tracking,
+      pendingSignals: awaiting.map(({ time, closedAt, direction, close }) => ({ time, closedAt, direction, close })),
+      skippedSignals, ...(sizing && { sizingScenario: sizing.scenario, riskBudgetUsd: sizing.riskBudgetUsd }),
       tradeCount: trades.length, costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE,
       fundingThrough: funding?.lastHour,
       partialFundingTrades: settled.filter(trade => trade.costs && trade.costs.missingFundingHours > 0).length } };
@@ -1151,6 +1142,30 @@ router.get('/open-liquidity/v2/btc-trade-replay', async (req, res) => {
     res.send(snapshot);
   } catch {
     res.status(503).send({ error: 'dYdX replay temporarily unavailable.' });
+  }
+});
+
+router.get('/open-liquidity/v2/retest-executions', async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!req.header('X-Webhook-Token') || !isMonitorRequestAuthorized(req)) {
+    return res.status(401).send({ error: 'Unauthorized' });
+  }
+  const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;
+  if (!purpleLineSetupForMarket(market)) return res.status(400).send({ error: 'Unknown Spot market.' });
+  try {
+    const monitor = openLiquidityV2MonitorForMarket(market);
+    const client = dexRegistry.getDex('dydxv4') as any;
+    const signals = monitor?.retestExecutionSignals() ?? [];
+    const positions = await client?.getRetestExecutionPositions(market);
+    if (!Array.isArray(positions)) throw new Error('Missing execution history.');
+    const linked = signals.map(signal => {
+      const matches = positions.filter(position => position.direction === signal.direction &&
+        position.openedAt >= signal.closedAt && position.openedAt <= signal.closedAt + 300_000);
+      return { ...signal, position: matches.length === 1 ? matches[0] : undefined };
+    });
+    return res.send({ market, signals: linked });
+  } catch {
+    return res.status(503).send({ error: 'dYdX execution temporarily unavailable.' });
   }
 });
 

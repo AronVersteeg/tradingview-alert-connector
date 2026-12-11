@@ -38,7 +38,7 @@ function init(market) {
   const hourMs = 3_600_000;
   let chart, candles, entryPoint, exitPoint, stops, fractalMarkers, annotations, snapshot, timer, nonce = 0;
   let list, riskBudget, riskFactor = 1;
-  let livePositions, executionMessage = '';
+  let liveSignals, executionMessage = '';
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
@@ -317,30 +317,53 @@ function init(market) {
 
   function showExecutionComparison() {
     const trade = snapshot?.trade;
-    comparison.hidden = market !== 'BTC-USD' || trade?.status !== 'CLOSED';
+    comparison.hidden = !list;
     execution.hidden = true;
     execution.replaceChildren();
     comparisonStatus.hidden = true;
     if (comparison.hidden) return;
-    const match = compareRetestWithExecution(trade, livePositions);
-    const message = executionMessage || (livePositions && !match ? 'Geen eenduidige uitvoering met complete gegevens voor dit entryuur en deze richting.' : '');
+    const setupMode = signal => ({ 'green-line': 'green', 'atr-line': 'atr', 'purple-green-trail': 'purple',
+      'atr-purple-line': 'atr-purple', 'atr-purple-plus-line': 'atr-purple-plus' })[signal.setup];
+    const modes = list.strategy === 'combo' ? list.modes : [list.strategy];
+    const matchedSignal = liveSignals?.find(signal => signal.signalAt === trade?.signalAt &&
+      signal.direction === trade?.direction && setupMode(signal) === (trade?.entryMode ?? list.strategy));
+    const match = matchedSignal?.position && compareRetestWithExecution(trade, [matchedSignal.position]);
+    const message = executionMessage || (liveSignals?.length === 0 ? 'Geen bevestigde live signalen in de beschikbare historie.' : '');
     if (message) {
       comparisonStatus.textContent = message;
       comparisonStatus.hidden = false;
     }
-    if (!match) return;
-    const { live, size, retestPnl, retestBasis } = match;
-    const basis = { gross: 'vóór kosten', net: 'na fees en funding', 'partial-funding': 'na fees; funding onvolledig' }[retestBasis];
-    comparisonStatus.textContent = 'Gekoppeld op entryuur en richting; geen bevestiging van de live strategie.';
-    comparisonStatus.hidden = false;
-    const rows = [
-      ['Werkelijk gevuld', `${quantity.format(size)} BTC`],
-      ['dYdX gerealiseerde P&L', pnlMoney.format(live.execution.reportedPnl)],
-      ['dYdX funding (apart)', Number.isFinite(live.execution.reportedFunding) ? pnlMoney.format(live.execution.reportedFunding) : 'Onbekend'],
-      ['Retest op dezelfde grootte', `${pnlMoney.format(retestPnl)} · ${basis}`],
-      ['Live entry', `${date.format(live.openedAt)} · $${price.format(live.entryPrice)}`],
-      ['Live exit', `${date.format(live.closedAt)} · $${price.format(live.exitPrice)}`]
-    ];
+    const rows = [];
+    if (matchedSignal) {
+      const live = matchedSignal.position;
+      rows.push(['Binance-signaal', `${date.format(matchedSignal.signalAt)} → ${date.format(matchedSignal.closedAt)}`]);
+      if (live) {
+        rows.push(['Live entry', `${date.format(live.openedAt)} · $${price.format(live.entryPrice)}`]);
+        rows.push(['dYdX gerealiseerde P&L', Number.isFinite(live.execution?.reportedPnl)
+          ? pnlMoney.format(live.execution.reportedPnl) : live.status === 'OPEN' ? 'Open' : 'Onbekend']);
+      } else rows.push(['dYdX-uitvoering', 'Geen eenduidige indexerpositie gekoppeld']);
+      if (match) {
+        const basis = { gross: 'vóór kosten', net: 'na fees en funding', 'partial-funding': 'na fees; funding onvolledig' }[match.retestBasis];
+        rows.push(['Werkelijk gevuld', `${quantity.format(match.size)} ${asset}`],
+          ['dYdX funding (apart)', Number.isFinite(live.execution.reportedFunding) ? pnlMoney.format(live.execution.reportedFunding) : 'Onbekend'],
+          ['Retest op dezelfde grootte', `${pnlMoney.format(match.retestPnl)} · ${basis}`],
+          ['Live exit', `${date.format(live.closedAt)} · $${price.format(live.exitPrice)}`]);
+      }
+    }
+    const explanations = { 'dydx-hour-missing': 'dYdX-entryuur ontbreekt', 'position-already-open': 'al een positie open',
+      'fractal-history-incomplete': 'onvoldoende dYdX-fractalhistorie', 'fractal-stop-invalid': 'geen geldige sizingfractal',
+      'below-order-minimum': 'onder de dYdX-minimumgrootte', 'initial-stop-invalid': 'initiële stop niet geldig in de simulatie' };
+    for (const signal of (liveSignals ?? []).filter(row => modes.includes(setupMode(row))).slice(0, 8)) {
+      if (list.trades.some(row => row.openedAt === signal.closedAt && row.direction === signal.direction &&
+          (row.entryMode ?? list.strategy) === setupMode(signal))) continue;
+      const skip = list.skippedSignals?.find(row => row.signalAt === signal.signalAt && row.direction === signal.direction);
+      const pending = list.pendingSignals?.some(row => row.time * 1000 === signal.signalAt);
+      const through = list.incompleteAt ?? list.through;
+      const why = explanations[skip?.reason] ?? (pending
+        ? 'wacht op het gesloten dYdX-entryuur' : signal.closedAt >= through
+          ? 'valt buiten geverifieerde Retest-dekking' : 'geen gesimuleerde entry in deze modus');
+      rows.push([`Live signaal ${date.format(signal.signalAt)}`, `Geen Retest-entry: ${why}.`]);
+    }
     execution.replaceChildren(...rows.map(([label, value]) => {
       const pair = document.createElement('div'), term = document.createElement('dt'), data = document.createElement('dd');
       term.textContent = label;
@@ -348,12 +371,12 @@ function init(market) {
       pair.append(term, data);
       return pair;
     }));
-    execution.hidden = false;
+    execution.hidden = !rows.length;
   }
 
   loadExecution.addEventListener('click', async () => {
-    if (market !== 'BTC-USD' || loadExecution.disabled) return;
-    livePositions = undefined;
+    if (!list || loadExecution.disabled) return;
+    liveSignals = undefined;
     const token = document.getElementById('manualOverrideToken')?.value.trim();
     if (!token) {
       executionMessage = 'API-token voor dYdX-uitvoering ontbreekt (Manual entry/TP).';
@@ -363,14 +386,14 @@ function init(market) {
     executionMessage = 'dYdX-uitvoering laden...';
     showExecutionComparison();
     try {
-      const response = await fetch('/open-liquidity/v2/btc-trade-replay', {
+      const response = await fetch(`/open-liquidity/v2/retest-executions?market=${market}`, {
         cache: 'no-store', headers: { 'X-Webhook-Token': token }
       });
       if (response.status === 401) throw new Error('API-token niet geaccepteerd.');
       if (!response.ok) throw new Error('dYdX-uitvoering tijdelijk niet beschikbaar.');
       const data = await response.json();
-      if (!Array.isArray(data.trades)) throw new Error('dYdX-uitvoering ontbreekt.');
-      livePositions = data.trades;
+      if (data.market !== market || !Array.isArray(data.signals)) throw new Error('dYdX-uitvoering ontbreekt.');
+      liveSignals = data.signals;
       executionMessage = '';
     } catch (error) {
       executionMessage = error.message;
@@ -438,7 +461,7 @@ function init(market) {
     const coverage = coverageText(data);
     const scenario = data.sizingScenario;
     status.textContent = [
-      data.strategy === 'combo' ? `${scenario ? 'Archiefcombi' : 'Excel-archief'}: ${data.modes.join(',')} · totaal van gesloten trades` : '',
+      data.strategy === 'combo' ? `Combi: ${data.modes.join(',')}` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
       scenario ? `Risico + onderpand (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Huidige dYdX-marktspecificaties; geen historisch onderpand of orderboek` : 'Budgetmodel zonder live-sizinglimieten',
       scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
@@ -452,7 +475,8 @@ function init(market) {
         ? `${filtered ? 'Volledig retestvenster: ' : ''}${data.tradeInterruptions.length} onderbroken door datagaten · zonder P&L` : '',
       partialFunding > 0 ? `Funding onvolledig bij ${partialFunding} trades` : '',
       data.strategy !== 'combo' && !filtered && Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
-        ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : ''
+        ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : '',
+      ...(data.pendingSignals ?? []).map(row => `Signaal ${date.format(row.time * 1000)}: wacht op dYdX-entryuur`)
     ].filter(Boolean).join(' | ');
   }
 
@@ -461,6 +485,9 @@ function init(market) {
     const through = data.incompleteAt ?? data.through;
     const range = `${date.format(data.from)} – ${date.format(through)}`;
     if (data.incompleteAt !== undefined) return `${range} (gestopt bij ontbrekende dYdX-candle)`;
+    if (data.tracking?.issue === 'overlap-unverified') return `${range} (onvolledig: aansluiting niet geverifieerd)`;
+    if (data.tracking?.issue === 'dydx-incomplete') return `${range} (onvolledig: dYdX-uren ontbreken)`;
+    if (data.tracking?.issue === 'spot-unavailable') return `${range} (onvolledig: recente Spot niet beschikbaar)`;
     if (data.historyCoverage === 'archive-only') return `${range} (archief, geen recente aanvulling)`;
     if (data.historyCoverage === 'archive-plus-recent') return `${range} (archief + recent)`;
     return range;
@@ -481,27 +508,25 @@ function init(market) {
     riskFactor = riskBudget / list.riskBudgetUsd;
 
     let total = 0, known = 0;
-    const closedOnly = list.strategy === 'combo' || Boolean(year.value);
     let included = 0;
     list.visible.forEach((trade, index) => {
       const state = trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
       const { value } = pnl(trade);
-      if (!closedOnly || trade.status === 'CLOSED') {
+      if (trade.status === 'CLOSED') {
         included++;
         if (value !== undefined) { total += value; known++; }
       }
       const displayedAt = year.value ? trade.closedAt : trade.openedAt;
       const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
       const stateLabel = trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
-      select.options[index].textContent = `${value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode} | ${date.format(displayedAt)}`;
+      select.options[index].textContent = `${trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode} | ${date.format(displayedAt)}`;
     });
-    const showTotal = known > 0 || closedOnly && included === 0;
+    const showTotal = known > 0 || included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';
     const basis = list.costModel ? 'na takerfees en beschikbare funding' : 'vóór kosten';
     const partialFunding = year.value ? list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length
       : list.costModel?.partialFundingTrades;
-    const description = (closedOnly ? `Geschatte gesloten P&L${year.value ? ' in ' + year.value : ''}, ${basis}.`
-      : `Geschat totaal ${basis}, inclusief bekende ongerealiseerde P&L.`) +
+    const description = `Geschatte gesloten P&L${year.value ? ' in ' + year.value : ''}, ${basis}.` +
       (partialFunding ? ` Funding onvolledig bij ${partialFunding} trades.` : '') +
       (known < included ? ` ${included - known} zonder P&L niet meegeteld.` : '');
     totalPnl.value = amount;
@@ -555,6 +580,9 @@ function init(market) {
       return;
     }
     testRisk.removeAttribute('aria-invalid');
+    const inputs = sizing.value ? scenarioInputs() : undefined;
+    window.dispatchEvent?.(new CustomEvent('spot-retest:sizing', { detail: { market, inputs: inputs && {
+      sizingBudget: String(inputs.budget), sizingEquity: String(inputs.equity), sizingPolicy: inputs.sizingPolicy } } }));
     const request = ++nonce;
     const listId = ++listRequest;
     pause();
@@ -569,6 +597,7 @@ function init(market) {
       if (!Number.isFinite(data.riskBudgetUsd) || data.riskBudgetUsd <= 0) throw new Error('Standaardrisico van de retest ontbreekt.');
       list = { ...data, trades: data.trades.slice().reverse().map(trade => ({ ...trade,
         resultYear: trade.status === 'CLOSED' && Number.isFinite(trade.closedAt) ? exitYear.format(trade.closedAt) : undefined })) };
+      showExecutionComparison();
       baseRisk.value = '$' + price.format(list.riskBudgetUsd);
       testRisk.placeholder = price.format(list.riskBudgetUsd);
       if (list.sizingScenario) sizingEquity.placeholder = price.format(list.sizingScenario.equity);

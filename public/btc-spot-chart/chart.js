@@ -66,6 +66,7 @@
   ];
   let retestTimeLabels;
   let retestCandleCloses = new Map();
+  let retestSizing = { sizingBudget: '15', sizingEquity: '150', sizingPolicy: 'risk-and-collateral' };
   for (const overlay of retestLineOverlays) { overlay.retryAt = 0; overlay.through = 0; }
   const deltaRecords = new Map();
   let deltaPending, deltaController, deltaLastRequestAt = 0;
@@ -214,8 +215,9 @@
     if (!intrusionModel || !byId(purpleRetestLines.toggle).checked) return;
     const status = byId(purpleRetestLines.status);
     const signals = intrusionModel.signals;
-    const stale = Date.parse(intrusionModel.evaluatedThrough) < Math.floor(Date.now() / 3_600_000) * 3_600_000;
-    status.textContent = `${intrusionLabel}: ${signals.length}${stale ? ' | stale' : ''}`;
+    const stale = Date.parse(intrusionModel.evaluatedThrough) < Math.floor(Date.now() / 3_600_000) * 3_600_000 || Boolean(purpleRetestLines.tracking?.issue);
+    status.textContent = `${intrusionLabel}: ${signals.length}${stale ? ' | Onvolledige dekking' : ''}` +
+      (purpleRetestLines.markers?.some(row => row.pending) ? ' | Signaal wacht op dYdX-uur' : '');
     intrusionLayer?.setDeltaRecords(deltaRecords);
     status.textContent += ` | F5m: ${signals.filter(signal => deltaRecords.get(signal.time)?.status === 'ok').length}/${signals.length}`;
     intrusionLayer?.setPocRecords(pocRecords);
@@ -331,10 +333,13 @@
   function attachRetestOverlay(overlay) {
     if (!overlay.layer) overlay.layer = new gapWeeklyBreaks.GapWeeklyBreakoutPrimitive(overlay.color, overlay.width);
     overlay.lossLayer = new gapWeeklyBreaks.GapWeeklyBreakoutPrimitive(overlay.layer.color, overlay.layer.lineWidth, [7, 4, 1, 4]);
+    overlay.pendingLayer = new gapWeeklyBreaks.GapWeeklyBreakoutPrimitive(overlay.layer.color, overlay.layer.lineWidth, [3, 5]);
     overlay.layer.setVisible(byId(overlay.toggle).checked);
     overlay.lossLayer.setVisible(byId(overlay.toggle).checked);
+    overlay.pendingLayer.setVisible(byId(overlay.toggle).checked);
     candlesSeries.attachPrimitive(overlay.layer);
     candlesSeries.attachPrimitive(overlay.lossLayer);
+    candlesSeries.attachPrimitive(overlay.pendingLayer);
   }
 
   function refreshRetestOverlays() {
@@ -355,20 +360,22 @@
     if (!overlay.spotMarkers) return;
     const markers = overlay.spotMarkers.filter(marker => retestCandleCloses.get(marker.time) === marker.close);
     overlay.markers = markers;
-    const losses = markers.filter(marker => marker.loss);
+    const losses = markers.filter(marker => marker.loss), pending = markers.filter(marker => marker.pending);
     overlay.layer.setOmittedLineTimes(new Set(losses.map(marker => marker.time)));
-    overlay.layer.setData(markers);
+    overlay.layer.setData(markers.filter(marker => !marker.pending));
     overlay.lossLayer.setData(losses);
+    overlay.pendingLayer.setData(pending);
     syncRetestTimeLabels();
     const through = overlay.verifiedThrough;
     if (overlay === purpleRetestLines) {
       intrusionModel = { symbol, market, venue: 'Binance Spot', intrusionSource: 'binance-spot', visibilityFilter: 'retest-trades',
-        evaluatedThrough: new Date(through).toISOString(), signals: markers };
+        evaluatedThrough: new Date(through).toISOString(), signals: markers.filter(marker => !marker.pending) };
       updatePurpleAnnotations();
     } else {
       const status = byId(overlay.status);
-      status.textContent = `${overlay.label}: ${markers.length} | t/m ${dateText(through / 1000, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
-      status.dataset.stale = String(through < Math.floor(Date.now() / 3_600_000) * 3_600_000);
+      status.textContent = `${overlay.label}: ${markers.length - pending.length} | t/m ${dateText(through / 1000, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` +
+        (pending.length ? ' | Signaal wacht op dYdX-uur' : '') + (overlay.tracking?.issue ? ' | Onvolledige dekking' : '');
+      status.dataset.stale = String(through < Math.floor(Date.now() / 3_600_000) * 3_600_000 || Boolean(overlay.tracking?.issue));
     }
   }
 
@@ -380,7 +387,7 @@
     const timeout = setTimeout(() => controller.abort(), 15_000);
     const status = byId(overlay.status);
     try {
-      const query = new URLSearchParams({ market, strategy: overlay.mode, view: 'trade-markers' });
+      const query = new URLSearchParams({ market, strategy: overlay.mode, view: 'trade-markers', ...retestSizing });
       const response = await fetch(`/open-liquidity/v2/green-retest?${query}`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('Retest markers temporarily unavailable');
       const result = await response.json();
@@ -390,13 +397,14 @@
           !Number.isSafeInteger(result.through) || !Number.isSafeInteger(through) || result.from >= through || through > result.through ||
           !Array.isArray(result.markers) || result.markers.some((marker, i) => !Number.isSafeInteger(marker.time) ||
             marker.time % 3600 !== 0 || marker.time * 1000 < result.from || marker.closedAt !== marker.time + 3600 ||
-            marker.closedAt * 1000 >= through ||
+            (marker.pending === true ? marker.closedAt * 1000 !== through || marker.loss : marker.closedAt * 1000 >= through) ||
             (i > 0 && result.markers[i - 1].time >= marker.time) || !Number.isFinite(marker.close) || marker.close <= 0 ||
             !['long', 'short'].includes(marker.direction) || typeof marker.loss !== 'boolean')) throw new Error('Invalid retest markers');
       if (!destroyed && !controller.signal.aborted) {
         overlay.through = result.through;
         overlay.verifiedThrough = through;
         overlay.spotMarkers = result.markers;
+        overlay.tracking = result.tracking;
         projectRetestMarkers(overlay);
       }
     } catch {
@@ -407,9 +415,27 @@
     } finally {
       clearTimeout(timeout);
       overlay.controller = undefined;
-      overlay.retryAt = active && byId(overlay.toggle).checked ? Date.now() + 60_000 : 0;
+      overlay.retryAt = active && byId(overlay.toggle).checked && !controller.signal.aborted ? Date.now() + 60_000 : 0;
+      if (controller.signal.aborted && active && !destroyed && byId(overlay.toggle).checked) setTimeout(() => refreshRetestMarkers(overlay), 500);
     }
   }
+  window.addEventListener('spot-retest:sizing', event => {
+    if (event.detail?.market !== market) return;
+    const next = event.detail.inputs ?? {};
+    if (JSON.stringify(next) === JSON.stringify(retestSizing)) return;
+    retestSizing = next;
+    for (const overlay of retestLineOverlays) {
+      overlay.controller?.abort();
+      overlay.retryAt = overlay.through = 0;
+      overlay.spotMarkers = overlay.markers = undefined;
+      overlay.layer?.setData([]);
+      overlay.lossLayer?.setData([]);
+      overlay.pendingLayer?.setData([]);
+      byId(overlay.status).textContent = `${overlay.label}: Retest laden`;
+    }
+    syncRetestTimeLabels();
+    refreshRetestOverlays();
+  });
   window.addEventListener('btc-spot-chart:intrusion-history', event => {
     if (event.detail?.market !== market || event.detail.source !== 'binance-spot-recorded-intrusions') return;
     intrusionHistory = event.detail; intrusionReadFailed = false;
@@ -868,6 +894,7 @@
   for (const overlay of retestLineOverlays) byId(overlay.toggle).addEventListener('change', event => {
     overlay.layer?.setVisible(event.target.checked);
     overlay.lossLayer?.setVisible(event.target.checked);
+    overlay.pendingLayer?.setVisible(event.target.checked);
     syncRetestTimeLabels();
     const status = byId(overlay.status);
     status.hidden = !event.target.checked;

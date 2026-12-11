@@ -15,14 +15,14 @@ function indexerNumber(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-export function btcReplayPositions(rows: any[]) {
+export function retestExecutionPositions(rows: any[], market: string) {
   return rows.flatMap(row => {
     const openedAt = Date.parse(row?.createdAt);
     const closedAt = Date.parse(row?.closedAt);
     const entryPrice = Number(row?.entryPrice);
     const exitPrice = Number(row?.exitPrice);
     const direction = row?.side === 'LONG' ? 'long' : row?.side === 'SHORT' ? 'short' : undefined;
-    if (row?.market !== 'BTC-USD' || !direction || !Number.isFinite(openedAt) || !Number.isFinite(entryPrice) || entryPrice <= 0 ||
+    if (row?.market !== market || !direction || !Number.isFinite(openedAt) || !Number.isFinite(entryPrice) || entryPrice <= 0 ||
       !['OPEN', 'CLOSED', 'LIQUIDATED'].includes(row.status)) return [];
     const ended = row.status !== 'OPEN';
     const openedSize = indexerNumber(row.sumOpen);
@@ -40,6 +40,8 @@ export function btcReplayPositions(rows: any[]) {
       ...(execution ? { execution } : {}) }];
   }).sort((a, b) => b.openedAt - a.openedAt).slice(0, 16);
 }
+
+export const btcReplayPositions = (rows: any[]) => retestExecutionPositions(rows, 'BTC-USD');
 
 export function btcReplayRange(trade: { openedAt: number; closedAt: number | null }, window: 'entry' | 'latest', now: number) {
   const first = hour(trade.openedAt) - 24 * HOUR;

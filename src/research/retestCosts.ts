@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { simulateGreenRetest } from './greenRetest';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
+import type { TrackingArchive } from './retestTrackingArchive';
 
 const HOUR = 3_600_000;
 const MAX_HOURS = 35_064;
@@ -34,7 +35,19 @@ export function decodeRetestFunding(market: PurpleLineMarket, file: FundingArchi
 }
 
 const archives = new Map<PurpleLineMarket, FundingSeries | undefined>();
-export function readRetestFunding(market: PurpleLineMarket) {
+let trackingFunding: { market: PurpleLineMarket; revision: string; amounts: FundingSeries } | undefined;
+export function readRetestFunding(market: PurpleLineMarket, tail?: TrackingArchive) {
+  if (tail) {
+    if (trackingFunding?.market === market && trackingFunding.revision === tail.revision) return trackingFunding.amounts;
+    const file = path.resolve(__dirname, `../../research-data/${PURPLE_LINE_SETUPS[market].asset.toLowerCase()}-retest-funding.json`);
+    const base = JSON.parse(fs.readFileSync(file, 'utf8')) as FundingArchive;
+    const prefix = (tail.fundingFrom - base.from) / HOUR;
+    if (prefix < 0 || prefix > base.payments.length) throw new Error('Tracking funding baseline mismatch.');
+    const amounts = decodeRetestFunding(market, { ...base, lastHour: tail.through - HOUR,
+      payments: [...base.payments.slice(0, prefix), ...tail.funding] });
+    trackingFunding = { market, revision: tail.revision, amounts };
+    return amounts;
+  }
   if (!archives.has(market)) {
     const file = path.resolve(__dirname, `../../research-data/${PURPLE_LINE_SETUPS[market].asset.toLowerCase()}-retest-funding.json`);
     try { archives.set(market, decodeRetestFunding(market, JSON.parse(fs.readFileSync(file, 'utf8')))); }

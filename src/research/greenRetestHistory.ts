@@ -5,6 +5,7 @@ import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLin
 import { buildGreenRetestFromRows, simulateGreenRetest, type RetestContext, type RetestPolicy } from './greenRetest';
 import { ATR_ENTRY_PERIOD, atrEntryReading, atrEntryPasses, priorSpotAtr, type SpotAtrRange } from '../services/atrEntry';
 import { filterGreenContinuation } from '../services/greenContinuationRule';
+import type { TrackingArchive } from './retestTrackingArchive';
 
 const HOUR = 3_600_000;
 export const MAX_GREEN_HISTORY_HOURS = 35_064;
@@ -36,7 +37,8 @@ export function retestTradeMarkers(spotSignals: readonly SpotSignal[],
 }
 
 type AtrMarker = { time: number; ratio: number };
-type Series = { context: Context; rows: DecentraderRow[]; atrMarkers?: AtrMarker[] };
+export type RetestSeries = { context: Context; rows: DecentraderRow[]; atrMarkers?: AtrMarker[] };
+type Series = RetestSeries;
 type Direction = 'long' | 'short';
 type Simulation = ReturnType<typeof simulateGreenRetest>;
 type TradeInterruption = { tradeId: string; at: number };
@@ -172,31 +174,54 @@ export function readGreenHistory(market: PurpleLineMarket): Series | undefined {
   }
 }
 
-export function readRetestHistory(market: PurpleLineMarket, strategy: RetestMode): Series | undefined {
-  const green = readGreenHistory(market);
+let trackingSeries: { market: PurpleLineMarket; revision: string; green: Series } | undefined;
+function readTrackingGreen(market: PurpleLineMarket, tail: TrackingArchive) {
+  if (trackingSeries?.market === market && trackingSeries.revision === tail.revision) return trackingSeries.green;
+  const base = JSON.parse(fs.readFileSync(greenHistoryPath(market), 'utf8')) as GreenHistoryArchive;
+  if (base.through !== tail.baseThrough || base.model !== tail.model || tail.market !== market) throw new Error('Tracking baseline mismatch.');
+  const green = decodeGreenHistory(market, { ...base, through: tail.through, dydx: [...base.dydx, ...tail.dydx],
+    greens: [...base.greens, ...tail.greens], yellows: [...base.yellows, ...tail.yellows] });
+  trackingSeries = { market, revision: tail.revision, green };
+  return green;
+}
+
+export function readRetestHistory(market: PurpleLineMarket, strategy: RetestMode, tail?: TrackingArchive): Series | undefined {
+  const green = tail ? readTrackingGreen(market, tail) : readGreenHistory(market);
   if (strategy === 'green' || !green) return green;
   try {
     const usesPurple = strategy === 'purple' || strategy === 'atr-purple';
-    const purple = usesPurple ? JSON.parse(fs.readFileSync(purpleHistoryPath(market), 'utf8')) as PurpleHistory : undefined;
+    let purple = usesPurple ? JSON.parse(fs.readFileSync(purpleHistoryPath(market), 'utf8')) as PurpleHistory : undefined;
     if (usesPurple && !purple) throw new Error(`Missing ${market} Purple archive.`);
+    if (tail && purple) {
+      if (purple.through !== tail.baseThrough) throw new Error('Tracking Purple baseline mismatch.');
+      purple = { ...purple, through: tail.through, entries: [...purple.entries, ...tail.purple] };
+    }
     if (strategy === 'purple') return decodePurpleHistory(green, purple!);
-    return decodeAtrHistory(green, JSON.parse(fs.readFileSync(atrHistoryPath(market), 'utf8')), purple);
+    let atr = JSON.parse(fs.readFileSync(atrHistoryPath(market), 'utf8')) as AtrHistory;
+    if (tail) {
+      if (atr.through !== tail.baseThrough) throw new Error('Tracking ATR baseline mismatch.');
+      atr = { ...atr, through: tail.through, ranges: [...atr.ranges, ...tail.atr] };
+    }
+    return decodeAtrHistory(green, atr, purple);
   } catch (error) { console.warn(`${market} ${strategy} retest archive unavailable:`, (error as Error).message); }
 }
 
-function extendHistory(history: Series, recent: Series): Series | undefined {
-  const { context: past } = history, { context: live } = recent;
+export function retestOverlapMatches(past: Context, live: Context) {
   if (past.market !== live.market) throw new Error('Cannot combine Green retest history for different markets.');
   // The first recent frame is only a baseline; no predecessor was loaded for it.
   const firstKnown = Math.max(past.from, live.from) + 2 * HOUR;
-  if (live.through <= past.through || past.through - firstKnown < (MIN_OVERLAP_HOURS - 1) * HOUR) return;
+  if (live.through <= past.through || past.through - firstKnown < (MIN_OVERLAP_HOURS - 1) * HOUR) return false;
   const agrees = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
   const inOverlap = (at: number) => at >= firstKnown && at <= past.through;
   const greenKeys = (c: Context) => c.signals.filter(s => inOverlap(s.closedAt * 1000))
     .map(s => `${s.closedAt}|${s.direction}|${s.edge}|${s.close}|${s.dailyLevels?.join(',') ?? ''}`);
   const yellowKeys = (c: Context) => c.yellows.filter(y => inOverlap(y.at)).map(y => `${y.at}|${y.direction}`);
-  if (!agrees(greenKeys(past), greenKeys(live)) || !agrees(yellowKeys(past), yellowKeys(live))) return;
+  return agrees(greenKeys(past), greenKeys(live)) && agrees(yellowKeys(past), yellowKeys(live));
+}
 
+export function extendRetestHistory(history: Series, recent: Series): Series | undefined {
+  const { context: past } = history, { context: live } = recent;
+  if (!retestOverlapMatches(past, live)) return;
   const byHour = new Map(recent.rows.map(row => [Date.parse(row.timestamp), row]));
   const newRows: DecentraderRow[] = [];
   let through = past.through;
@@ -243,7 +268,7 @@ export function buildGreenRetestWithHistory(history: Series | undefined, recent:
   continuation?: { archive?: Context; recent?: Context; bridge?: boolean },
   archivedThrough = history?.context.through, policy?: RetestPolicy) {
   if (!history && !recent) throw new Error('No Green retest data available.');
-  const extended = history && recent && extendHistory(history, recent);
+  const extended = history && recent && extendRetestHistory(history, recent);
   const selected = extended || history || recent!;
   let { context, atrMarkers } = selected;
   if (continuation && (strategy === 'green' || strategy === 'atr')) {
@@ -296,8 +321,8 @@ export function atrPurplePlusSignals<T extends Pick<SpotSignal, 'closedAt' | 'di
 export function buildAtrPurplePlusWithHistory(purpleHistory?: Series, atrPurpleHistory?: Series,
   recentPurple?: Series, recentAtrPurple?: Series, policy?: RetestPolicy) {
   const archive = purpleHistory && atrPurpleHistory;
-  const extendedPurple = archive && recentPurple && extendHistory(purpleHistory, recentPurple);
-  const extendedAtrPurple = archive && recentAtrPurple && extendHistory(atrPurpleHistory, recentAtrPurple);
+  const extendedPurple = archive && recentPurple && extendRetestHistory(purpleHistory, recentPurple);
+  const extendedAtrPurple = archive && recentAtrPurple && extendRetestHistory(atrPurpleHistory, recentAtrPurple);
   const extended = extendedPurple && extendedAtrPurple;
   const purple = extended ? extendedPurple : archive ? purpleHistory : recentPurple;
   const parent = extended ? extendedAtrPurple : archive ? atrPurpleHistory : recentAtrPurple;
@@ -308,7 +333,8 @@ export function buildAtrPurplePlusWithHistory(purpleHistory?: Series, atrPurpleH
   const through = Math.min(purple.context.through, parent.context.through);
   const parentContext = { ...parent.context, from, through };
   const archivedThrough = archive ? Math.min(purpleHistory.context.through, atrPurpleHistory.context.through) : undefined;
-  const baseline = resumeAfterArchivedGaps(simulateGreenRetest(parent.rows, parentContext, policy), parentContext, parent.rows, archivedThrough, policy);
+  const parentPolicy = policy && { ...policy, onSkip: undefined };
+  const baseline = resumeAfterArchivedGaps(simulateGreenRetest(parent.rows, parentContext, parentPolicy), parentContext, parent.rows, archivedThrough, parentPolicy);
   const verifiedThrough = baseline.incompleteAt ?? through;
   if (verifiedThrough <= from + HOUR) throw new Error('ATR Purple + needs verified ATR Purple replay coverage.');
   const purples = purple.context.signals.filter(signal => signal.closedAt * 1000 > from && signal.closedAt * 1000 < verifiedThrough);

@@ -2,11 +2,13 @@ import { Router } from 'express';
 import { buildComboRetest, parseComboRetestModes } from '../research/comboRetest';
 import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
+import type { TrackingReplay } from '../research/retestTracking';
 
-export const comboRetestRouter = Router();
-let cached: { key: string; result: ReturnType<typeof buildComboRetest> } | undefined;
+export function createComboRetestRouter(readTracking: (market: PurpleLineMarket, archivedOnly?: boolean) => Promise<TrackingReplay>) {
+  const router = Router();
+  let cached: { key: string; result: ReturnType<typeof buildComboRetest> } | undefined;
 
-comboRetestRouter.get('/open-liquidity/v2/combo-retest', async (req, res) => {
+  router.get('/open-liquidity/v2/combo-retest', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const market = (typeof req.query.market === 'string' ? req.query.market.toUpperCase() : '') as PurpleLineMarket;
   const modes = parseComboRetestModes(req.query.modes);
@@ -14,7 +16,7 @@ comboRetestRouter.get('/open-liquidity/v2/combo-retest', async (req, res) => {
   const inputs = parseRetestSizingQuery(req.query);
   if (!Object.prototype.hasOwnProperty.call(PURPLE_LINE_SETUPS, market) || !modes ||
     (id !== undefined && (typeof id !== 'string' || !/^\d{13}$/.test(id))) ||
-    inputs === null) {
+    inputs === null || (req.query.window !== undefined && req.query.window !== 'archive')) {
     return res.status(400).send({ error: 'Invalid market, combination or trade.' });
   }
   let sizing;
@@ -26,8 +28,9 @@ comboRetestRouter.get('/open-liquidity/v2/combo-retest', async (req, res) => {
     }
   }
   try {
-    const key = `${market}|${modes.join(',')}|${sizing?.cacheKey ?? 'model'}`;
-    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, sizing) };
+    const source = await readTracking(market, req.query.window === 'archive');
+    const key = `${market}|${modes.join(',')}|${sizing?.cacheKey ?? 'model'}|${JSON.stringify(source.tracking)}`;
+    if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, sizing, source) };
     const { summary, trades, candles } = cached.result;
     if (!id) return res.send({ ...summary, trades: trades.map(
       ({ id, entryMode, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
@@ -43,4 +46,6 @@ comboRetestRouter.get('/open-liquidity/v2/combo-retest', async (req, res) => {
   } catch {
     return res.status(503).send({ error: 'Combination archive unavailable.' });
   }
-});
+  });
+  return router;
+}

@@ -61,10 +61,13 @@ export type RetestPolicy = {
   stopParameters?: FractalStopOptions['parameters'];
   selectEntry?: (signal: RetestSignal) => boolean;
   onEntry?: (trade: Trade) => void;
+  onSkip?: (signal: RetestSignal, reason: RetestSkip) => void;
   planEntry?: (input: { known: DecentraderRow[]; signal: RetestSignal; entryPrice: number }) =>
     { stop: ReturnType<typeof buildFractalStop>; size: number; stepSize: number; executionBudget: number; limitedBy: string[];
       referencePrice: number; referenceSource: 'logged-indexer' | 'candle-open' };
 };
+export type RetestSkip = 'dydx-hour-missing' | 'position-already-open' | 'fractal-history-incomplete' |
+  'fractal-stop-invalid' | 'below-order-minimum' | 'initial-stop-invalid';
 
 export function simulateGreenRetest(rows: DecentraderRow[], context: RetestContext, policy?: RetestPolicy) {
   const asset = PURPLE_LINE_SETUPS[context.market].asset;
@@ -93,18 +96,21 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
     const signal = candidateSignal && (position || !policy?.selectEntry || policy.selectEntry(candidateSignal)) ? candidateSignal : undefined;
     if (i === undefined) {
       if (position) { position.status = 'INCOMPLETE'; incompleteAt = at; break; }
-      if (signal) skipped++;
+      if (signal) { skipped++; policy?.onSkip?.(signal, 'dydx-hour-missing'); }
       continue;
     }
     const candle = rows[i];
     if (!position && signal) {
       const priorIndex = byHour.get(at - HOUR);
       const known = priorIndex === undefined ? [] : tail(priorIndex);
+      let reason: RetestSkip = 'fractal-history-incomplete';
       if (known.length >= 5) {
         const entryPrice = candle.openRef;
         const replayPlan = policy?.planEntry?.({ known, signal, entryPrice });
         const sizing = replayPlan?.stop ?? buildFractalStop(known, known.length - 1, signal.direction, entryPrice, stopOptions);
+        reason = 'fractal-stop-invalid';
         if (sizing.valid && sizing.price) {
+          reason = 'initial-stop-invalid';
           try {
             const plannedSize = replayPlan?.size ?? GREEN_RETEST_RISK_USD / Math.abs(entryPrice - sizing.price);
             const plan = withDydxBodyOpenStop({ direction: signal.direction, stop: sizing, sizing: { size: plannedSize } },
@@ -116,7 +122,7 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
             const maximum = (replayPlan?.executionBudget ?? GREEN_RETEST_RISK_USD) / Math.abs(entryPrice - initialStop);
             const size = replayPlan && maximum < plannedSize
               ? floorToStep(maximum, replayPlan.stepSize) : Math.min(plannedSize, maximum);
-            if (replayPlan && size < replayPlan.stepSize) skippedMinimumSize++;
+            if (replayPlan && size < replayPlan.stepSize) { skippedMinimumSize++; reason = 'below-order-minimum'; }
             if (!Number.isFinite(size) || size <= 0) throw new Error('Invalid replay sizing.');
             position = { id: String(at), direction: signal.direction, signalAt: at - HOUR, openedAt: at, entryPrice,
               gapEdge: signal.edge, dailyLevels: signal.dailyLevels, sizingStop: sizing.price, sizingFractal: fractal(sizing), initialStop, size,
@@ -129,10 +135,11 @@ export function simulateGreenRetest(rows: DecentraderRow[], context: RetestConte
         }
       }
       if (position) policy?.onEntry?.(position);
-      if (!position) skipped++;
+      if (!position) { skipped++; policy?.onSkip?.(signal, reason); }
     } else if (position && signal) {
       skipped++;
       skippedWhileOpen++;
+      policy?.onSkip?.(signal, 'position-already-open');
     }
 
     if (!position) continue;

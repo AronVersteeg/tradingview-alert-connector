@@ -47,7 +47,7 @@ async function exerciseDashboard(sourceKey, market) {
   assert.ok(!html.includes('Huidige live-planner'));
   const nodes = new Map(Array.from(html.matchAll(/\bid="(btcTradeReplay|btcReplay\w+|manualOverrideToken)"/g),
     ([, id]) => [id, Object.assign(new Element(), { id })]));
-  const model = { ...trade, id: 'fixture', entryPrice: 56716, exitPrice: 45240.195,
+  const model = { ...trade, id: 'fixture', signalAt: openedAt - 3_600_000, entryPrice: 56716, exitPrice: 45240.195,
     closedAt: Date.parse('2026-12-06T11:00:00Z'), sizingStop: 59603.544, initialStop: 58630, riskUsd: 7.95, yellows: [] };
   const requests = [];
   const previous = Object.fromEntries(['document', 'location', 'window', 'Option', 'fetch'].map(key => [key, globalThis[key]]));
@@ -58,9 +58,12 @@ async function exerciseDashboard(sourceKey, market) {
       Option: class { constructor(textContent, value) { Object.assign(this, { textContent, value }); } },
       fetch: async (url, options) => {
         requests.push({ url, options });
-        if (url.includes('btc-trade-replay')) {
+        if (url.includes('retest-executions')) {
           if (options.headers['X-Webhook-Token'] !== 'fixture-token') return { ok: false, status: 401 };
-          return { ok: true, json: async () => ({ trades: [live] }) };
+          return { ok: true, json: async () => ({ market, signals: [
+            { signalAt: model.signalAt, closedAt: openedAt, direction: 'short', setup: 'atr-line', position: live },
+            { signalAt: openedAt, closedAt: openedAt + 3_600_000, direction: 'long', setup: 'atr-line', position: { status: 'OPEN' } }
+          ] }) };
         }
         const query = new URL(url, 'https://fixture.invalid').searchParams;
         const sizingBudget = query.get('sizingBudget'), sizingPolicy = query.get('sizingPolicy'), equity = Number(query.get('sizingEquity'));
@@ -68,7 +71,8 @@ async function exerciseDashboard(sourceKey, market) {
           ? { ...model, size: 0.0043, costs: { ...model.costs, netPnlUsd: 49.1268 } } : model;
         return { ok: true, json: async () => ({ market, strategy: query.get('strategy'), riskBudgetUsd: 12,
           ...(sizingBudget && { sizingScenario: { equity, sizingPolicy, riskPct: Number(sizingBudget) / equity } }),
-          trades: [result], trade: result, candles: [] }) };
+          trades: [result], trade: result, candles: [], through: openedAt + 2 * 3_600_000,
+          skippedSignals: [{ signalAt: openedAt, direction: 'long', reason: 'position-already-open' }] }) };
       }
     });
     const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
@@ -92,16 +96,12 @@ async function exerciseDashboard(sourceKey, market) {
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
     nodes.get('manualOverrideToken').value = 'fixture-token';
     await loadExecution();
-    if (market === 'BTC-USD') {
-      assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
-      const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
-      assert.ok(cells.some(value => value.includes('11,49')));
-      assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
-      assert.equal(nodes.get('btcReplayExecution').hidden, false);
-    } else {
-      assert.equal(requests.length, 2);
-      assert.equal(nodes.get('btcReplayComparison').hidden, true);
-    }
+    assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
+    const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
+    assert.ok(cells.some(value => value.includes('11,49')));
+    assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
+    assert.ok(cells.some(value => value.includes('al een positie open')));
+    assert.equal(nodes.get('btcReplayExecution').hidden, false);
 
     assert.ok(requests[0].url.includes('sizingBudget=12'));
     assert.ok(requests[1].url.includes('sizingBudget=12'));
@@ -131,6 +131,6 @@ async function exerciseDashboard(sourceKey, market) {
 }
 
 for (const [sourceKey, market] of [['open-v2', 'BTC-USD'], ['open-v2-crv', 'CRV-USD']]) {
-  test(`${market} dashboard defaults to risk and collateral and limits real fill comparison to BTC`,
+  test(`${market} dashboard links verified executions and explains missing simulated entries`,
     () => exerciseDashboard(sourceKey, market));
 }

@@ -115,9 +115,18 @@ function pocPixels(buffer, cross) {
           const strategy = target.searchParams.get('strategy');
           assert.equal(target.searchParams.get('market'), market);
           assert.equal(target.searchParams.get('view'), 'trade-markers');
+          assert.equal(target.searchParams.get('sizingPolicy'), 'risk-and-collateral');
+          assert.equal(target.searchParams.get('sizingBudget'), '15');
+          assert.equal(target.searchParams.get('sizingEquity'), '150');
           if (strategy === 'purple') retestReads++;
           if (strategy === 'purple' && retestFailure) return route.fulfill({ status: 503 });
           const through = Math.floor(now / HOUR) * HOUR;
+          if (strategy === 'green') {
+            const time = (through - HOUR) / 1000;
+            const candle = candles(now).find(row => row.time === time);
+            return route.fulfill({ json: { market, symbol, venue: 'Binance Spot', interval: '1h', strategy, from: start, through,
+              markers: [{ time, closedAt: through / 1000, direction: 'short', close: candle.close, loss: false, pending: true }] } });
+          }
           const offsets = strategy === 'purple' ? [3, 4, 5] : strategy === 'atr-purple-plus' ? [5] : [];
           return route.fulfill({ json: { market, symbol, venue: 'Binance Spot', interval: '1h', strategy, from: start, through, markers:
             offsets.filter(offset => day + (offset + 1) * HOUR < through)
@@ -374,6 +383,11 @@ function pocPixels(buffer, cross) {
       }
       assert(bluePixels > 100, `Expected the dark-blue ATR Purple + line: ${bluePixels} pixels`);
       await plus.uncheck();
+      const green = page.locator('#spotChartGapIntrusions');
+      await green.check();
+      await page.waitForFunction(() => window.btcSpotChart.getRetestMarkers('green').some(marker => marker.pending === true));
+      assert.match(await page.locator('#spotChartGreenReplayStatus').textContent(), /wacht op dYdX-uur/);
+      await green.uncheck();
       assert.deepEqual(errors, []); assert.deepEqual(writes, []);
       assert.deepEqual(wrongMarketReads, []);
       results.push({ mobile, symbol, layerPixels, wrongMarketReads, automaticClosedHourUpdate: true, longAndShort: true, previousBoxUsed: true,

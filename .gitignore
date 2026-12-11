@@ -93,6 +93,7 @@ typings/
 !/scripts/check-btc-spot-chart.cjs
 !/scripts/check-btc-trade-replay.cjs
 !/scripts/build-green-retest-history.ts
+!/scripts/publish-retest-tracking.ts
 !/scripts/build-purple-retest-history.ts
 !/scripts/build-atr-retest-history.ts
 !/scripts/build-green-spot-overlay.cjs

@@ -5,6 +5,7 @@ import { GREEN_RETEST_RISK_USD, greenRetestCandles, simulateGreenRetest } from '
 import { readRetestHistory } from './greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from './retestCosts';
 import type { retestSizing } from './retestSizing';
+import type { TrackingReplay } from './retestTracking';
 
 const HOUR = 3_600_000;
 // Match the dashboard-calibrated Excel snapshot without changing live parameters.
@@ -18,12 +19,12 @@ export function parseComboRetestModes(value: unknown): AutomaticEntryMode[] | un
 }
 
 export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[],
-  sizing?: ReturnType<typeof retestSizing>) {
-  const green = readRetestHistory(market, 'green');
-  const purple = readRetestHistory(market, 'purple');
-  const atr = readRetestHistory(market, 'atr');
-  const atrPurple = readRetestHistory(market, 'atr-purple');
-  const funding = readRetestFunding(market);
+  sizing?: ReturnType<typeof retestSizing>, tracked?: TrackingReplay) {
+  const green = tracked?.series.green ?? readRetestHistory(market, 'green');
+  const purple = tracked?.series.purple ?? readRetestHistory(market, 'purple');
+  const atr = tracked?.series.atr ?? readRetestHistory(market, 'atr');
+  const atrPurple = tracked?.series['atr-purple'] ?? readRetestHistory(market, 'atr-purple');
+  const funding = readRetestFunding(market, tracked?.tail);
   if (!green || !purple || !atr || !atrPurple || !funding) throw new Error('Combination archive unavailable.');
 
   const { rows, context } = green;
@@ -42,6 +43,7 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
   const tradeInterruptions: { tradeId: string; at: number }[] = [];
   const archive = { ...context, signals };
   const kept: (Trade & { entryMode: AutomaticEntryMode })[] = [];
+  const skippedSignals = new Map<number, { signalAt: number; direction: string; reason: string }>();
   let segmentFrom = from, incompleteAt: number | undefined, skipped = 0, skippedWhileOpen = 0, skippedMinimumSize = 0;
   do {
     let parent: Trade | undefined, consumed = false, picked: AutomaticEntryMode | undefined;
@@ -49,6 +51,10 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     const segment = simulateGreenRetest(rows, { ...archive, from: segmentFrom }, {
       ...sizing?.policy,
       stopParameters: sizing ? undefined : stopParameters,
+      onSkip(signal, reason) {
+        const signalAt = signal.time * 1000;
+        if (signalAt >= through - 7 * 24 * HOUR) skippedSignals.set(signalAt, { signalAt, direction: signal.direction, reason });
+      },
       selectEntry(signal) {
         const { closedAt, direction } = signal;
         picked = modes.find(mode => mode !== 'atr-purple-plus' ? byMode[mode].has(closedAt) :
@@ -72,18 +78,23 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     if (incompleteAt === undefined) break;
     tradeInterruptions.push({ tradeId: segment.trades.at(-1)!.id, at: incompleteAt });
     segmentFrom = incompleteAt;
-  } while (incompleteAt < last);
+  } while (incompleteAt < last && incompleteAt < (tracked?.tracking.archivedThrough ?? through));
 
   const trades = kept.map(trade => ({ ...trade, costs: estimateRetestCosts(trade, funding) }));
   const missingDydxHours = (through - from) / HOUR - rows.filter(row => {
     const at = Date.parse(row.timestamp);
     return at >= from && at < through;
   }).length;
+  const pendingSignals = tracked?.tracking.spotThrough === through && incompleteAt === undefined
+    ? [...new Set(modes.flatMap(mode => mode === 'atr-purple-plus' ? [] : byMode[mode].get(through / 1000) ?? []))]
+      .map(({ time, closedAt, direction, close }) => ({ time, closedAt, direction, close })).slice(0, 1)
+    : [];
   return {
     trades, candles: greenRetestCandles(rows, through),
     summary: {
       market, strategy: 'combo', modes: [...modes], from, through, incompleteAt,
-      historyCoverage: 'archive-only', candidateCount: signals.length, tradeCount: trades.length,
+      historyCoverage: tracked?.tracking.historyCoverage ?? 'archive-only', tracking: tracked?.tracking,
+      pendingSignals, skippedSignals: [...skippedSignals.values()], candidateCount: signals.length, tradeCount: trades.length,
       riskBudgetUsd: sizing?.riskBudgetUsd ?? GREEN_RETEST_RISK_USD, ...(sizing && { sizingScenario: sizing.scenario }),
       skipped, skippedWhileOpen, skippedMinimumSize, missingDydxHours, tradeInterruptions,
       costModel: { takerFeeRate: DYDX_RETEST_TAKER_RATE, fundingThrough: funding.lastHour,
