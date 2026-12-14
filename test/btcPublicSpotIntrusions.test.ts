@@ -7,7 +7,8 @@ describe('BTC Public V2 always uses native Binance Spot intrusion history', () =
   const html = fs.readFileSync(path.join(__dirname, '../public/decentrader_liquidity_timelapse.html'), 'utf8');
   const start = html.indexOf('    function publishSpotIntrusions() {');
   const end = html.indexOf("    window.addEventListener('btc-spot-chart:intrusion-source-ready'", start);
-  const publisher = html.slice(start, end);
+  const nativeFlag = html.split('\n').find(line => line.includes('const hasNativeSpotChart ='));
+  const publisher = nativeFlag + '\n' + html.slice(start, end);
   test.each(['manual', 'purple', 'off'])('mode %s keeps the same Spot source', mode => {
     const events: any[] = [];
     const context: any = { activeSource: 'open-v2', openV2Market: 'BTC-USD', Date: { now: () => Date.parse('2026-11-04T10:00:00Z') },
@@ -45,8 +46,37 @@ describe('BTC Public V2 always uses native Binance Spot intrusion history', () =
     expect(updateMarkers).not.toHaveBeenCalled();
     expect(updateYellows).not.toHaveBeenCalled();
     const history = { market: 'BTC-USD', source: 'binance-spot-recorded-intrusions', records: [] };
-    listener({ detail: history }); expect(context.intrusionHistory).toBe(history); expect(update).toHaveBeenCalledTimes(1);
-    expect(updateMarkers).toHaveBeenCalledTimes(1);
+    listener({ detail: history }); expect(context.intrusionHistory).toBe(history);
+    // Retest-filtered lines must not be redrawn directly from raw intrusions.
+    expect(update).not.toHaveBeenCalled();
+    expect(updateMarkers).not.toHaveBeenCalled();
     expect(updateYellows).toHaveBeenCalledTimes(1);
+  });
+
+  test('zone light reads the bot without chart data and rejects a prior-hour or wrong-market response', async () => {
+    const chart = fs.readFileSync(path.join(__dirname, '../public/btc-spot-chart/chart.js'), 'utf8');
+    const code = chart.slice(chart.indexOf('  function renderZoneLight('), chart.indexOf('  const lightTimer ='));
+    const H = 3600000, caption = { textContent: '' };
+    let now = 100 * H;
+    const status = { market: 'BTC-USD', enabled: true, phase: 'correction', expectedThrough: now, through: now };
+    const fetch = jest.fn(async () => ({ ok: true, json: async () => ({ ...status }) }));
+    const zoneLight = { dataset: { phase: '' }, querySelector: () => caption };
+    const context: any = { asset: 'btc', market: 'BTC-USD', zoneLight, botZone: undefined, active: true,
+      destroyed: false, initialData: false, lightFailed: false, lightRetryAt: 0, lightController: undefined,
+      dateText: () => 'time', Date: { now: () => now }, fetch, AbortController, setTimeout, clearTimeout };
+    vm.runInNewContext(code, context);
+    await context.refreshZoneLight();
+    expect(fetch).toHaveBeenCalledWith('/open-liquidity/v2/btc-spot-zone-status', expect.anything());
+    expect(zoneLight.dataset.phase).toBe('correction');
+    now += 80_000;
+    context.renderZoneLight();
+    expect(zoneLight.dataset.phase).toBe('correction');
+    now = 101 * H;
+    await context.refreshZoneLight();
+    expect(zoneLight.dataset.phase).toBe('unknown');
+    Object.assign(status, { expectedThrough: now, through: now, market: 'ETH-USD' });
+    await context.refreshZoneLight();
+    expect(zoneLight.dataset.phase).toBe('unknown');
+    expect(caption.textContent).toContain('niet bereikbaar');
   });
 });

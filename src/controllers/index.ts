@@ -20,7 +20,7 @@ import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } f
 import { resolveSpotZoneContext } from '../research/spotZoneContext';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
-import { spotZoneFilterLight, spotZoneMarkets, type SpotZoneMarket } from '../services/btcZoneEntryFilter';
+import { spotZoneMarkets, type SpotZoneMarket } from '../services/btcZoneEntryFilter';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
   coinGlassEthWhaleCollector,
@@ -998,8 +998,7 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
 
 // Chart shading uses Spot alone. dYdX candles/funding remain required by Retest, never by this visualization.
 type SpotZoneResult = { symbol: string; venue: 'Binance Spot'; from: number; through: number;
-  purples: { closedAt: number; direction: string; close: number }[];
-  filter?: Awaited<ReturnType<typeof spotZoneFilterLight>> };
+  purples: { closedAt: number; direction: string; close: number }[] };
 const spotZoneCache = new Map<SpotZoneMarket, { until: number; result: SpotZoneResult }>();
 const spotZonePending = new Map<SpotZoneMarket, Promise<SpotZoneResult>>();
 function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<SpotZoneResult> {
@@ -1016,12 +1015,11 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
     const archive = (tail && readRetestHistory(market, 'purple', tail) || readRetestHistory(market, 'purple'))?.context;
     if (!archive || archive.market !== market) throw new Error('Verified Spot zone archive unavailable.');
     let recent: typeof archive | undefined;
-    let payload: Awaited<ReturnType<NonNullable<ReturnType<typeof openLiquidityV2CollectorForMarket>>['getPayload']>> | undefined;
     try {
       const collector = openLiquidityV2CollectorForMarket(market);
       // Do not bootstrap cold collectors from a UI request. Persisted observations are sufficient if the same Spot checks pass.
       if (collector?.getStatus().observations) {
-        payload = await collector.getPayload();
+        const payload = await collector.getPayload();
         if (payload?.frames?.at(-1)?.startedAtMs + 3_600_000 > archive.through) {
           recent = (await readRecentContinuation(market, payload, now)).purple;
         }
@@ -1029,11 +1027,9 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
     } catch { /* Leave unknown chart hours unshaded. */ }
     const { from, through, signals } = resolveSpotZoneContext(archive, recent, now);
     const close = expectedClosedThrough(now);
-    const filter = await spotZoneFilterLight(market, close, recent?.through === close ? payload : undefined);
-    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through, filter,
+    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through,
       purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
-    const ready = through === close && (!filter?.enabled || filter.phase !== 'unknown');
-    spotZoneCache.set(market, { until: ready ? Math.min(close + 3_600_000, filter?.enabled ? Date.now() + 30_000 : Infinity) : Date.now() + 30_000, result });
+    spotZoneCache.set(market, { until: through === close ? close + 3_600_000 : Date.now() + 30_000, result });
     return result;
   }).finally(() => spotZonePending.delete(market));
   spotZonePending.set(market, task);
@@ -1042,9 +1038,14 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
 
 for (const market of spotZoneMarkets) {
   const symbol = market.replace('-USD', 'USDT');
+  const status = () => openLiquidityV2MonitorForMarket(market)!.getZoneStatus();
+  router.get(`/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zone-status`, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(status());
+  });
   router.get(`/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zones`, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    try { return res.send(await getSpotZoneResult(market, symbol)); }
+    try { return res.send({ ...await getSpotZoneResult(market, symbol), filter: status() }); }
     catch { return res.status(503).send({ error: `${symbol} zone signals temporarily unavailable.` }); }
   });
 }

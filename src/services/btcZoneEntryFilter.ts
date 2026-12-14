@@ -9,7 +9,8 @@ import { readSpotDailyFractals } from './ethGapDailyEntry';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-type Anchor = { closedAt: number; direction: 'long' | 'short'; close: number };
+export type Anchor = { closedAt: number; direction: 'long' | 'short'; close: number };
+export type Foundation = { confirmedAt: number; extremeAt: number; price: number; type: 'HIGH' | 'LOW' };
 type Daily = Pick<DailyFractalHistorySnapshot, 'market' | 'symbol' | 'venue' | 'interval' | 'stale' | 'latestClosedCandleAt' | 'records'>;
 
 const feeds = { 'BTC-USD': binanceSpotChartFeed, 'ETH-USD': ethSpotChartFeed, 'ZEC-USD': zecSpotChartFeed,
@@ -34,6 +35,11 @@ export function spotZoneCorrectionStartEnabled(market: string, value = process.e
 // Match the historical overlay: the actual hourly extreme, not the timestamp
 // the pivot is plotted at, must be at or after the last Purple signal candle.
 export function classifySpotEntryZone(market: SpotZoneMarket, close: number, anchor: Anchor, daily: Daily, candles: SpotChartCandle[]) {
+  return findFoundation(market, close, anchor, daily, candles) ? 'correction' as const : 'impulse' as const;
+}
+
+function findFoundation(market: SpotZoneMarket, close: number, anchor: Anchor, daily: Daily,
+  candles: SpotChartCandle[], onlyNew = false): Foundation | undefined {
   const symbol = feeds[market].symbol;
   if (daily.market !== market || daily.symbol !== symbol || daily.venue !== 'Binance Spot' ||
       daily.interval !== '1d' || daily.stale || !(Date.parse(daily.latestClosedCandleAt || '') >= latestExpectedFractalClose('1d', close))) {
@@ -41,9 +47,10 @@ export function classifySpotEntryZone(market: SpotZoneMarket, close: number, anc
   }
   const signalHour = anchor.closedAt * 1000 - HOUR;
   const byTime = new Map(candles.filter(c => c.closed && c.time * 1000 + HOUR <= close).map(c => [c.time * 1000, c]));
-  if (signalHour + HOUR >= close || byTime.get(signalHour)?.close !== anchor.close) {
+  if (signalHour + HOUR >= close || (!onlyNew && byTime.get(signalHour)?.close !== anchor.close)) {
     throw new Error('Spot zone filter cannot verify the prior Purple candle.');
   }
+  let first: Foundation | undefined;
   for (const record of daily.records) {
     const confirmed = Date.parse(record.confirmedAt) + 1;
     const pivot = Date.parse(record.pivotAt);
@@ -51,7 +58,7 @@ export function classifySpotEntryZone(market: SpotZoneMarket, close: number, anc
       throw new Error('Spot zone filter found an invalid Daily pivot timestamp.');
     }
     const high = anchor.direction === 'long';
-    if (confirmed > close || confirmed <= signalHour || pivot + DAY <= signalHour ||
+    if ((onlyNew && confirmed !== close) || confirmed > close || confirmed <= signalHour || pivot + DAY <= signalHour ||
       record.type !== (high ? 'HIGH' : 'LOW')) continue;
     if (pivot % DAY || confirmed !== pivot + 3 * DAY) throw new Error('Spot zone filter found an unaligned Daily pivot.');
     const values = Array.from({ length: 24 }, (_, i) => {
@@ -62,9 +69,23 @@ export function classifySpotEntryZone(market: SpotZoneMarket, close: number, anc
     if (!Number.isFinite(extreme) || extreme !== Number(record.priceExact)) {
       throw new Error('Spot zone filter cannot reconcile the Daily pivot with closed Spot hours.');
     }
-    if (pivot + values.indexOf(extreme) * HOUR >= signalHour) return 'correction' as const;
+    const extremeAt = pivot + values.indexOf(extreme) * HOUR;
+    if (extremeAt >= signalHour && (!first || confirmed < first.confirmedAt)) {
+      first = { confirmedAt: confirmed, extremeAt, price: extreme, type: high ? 'HIGH' : 'LOW' };
+    }
   }
-  return 'impulse' as const;
+  return first;
+}
+
+export async function newlyConfirmedFoundation(market: SpotZoneMarket, close: number, anchor: Anchor) {
+  if (close % DAY) return;
+  const feed = feeds[market];
+  const [page, daily] = await Promise.all([feed.page(), readSpotDailyFractals(market, close)]);
+  if (page.symbol !== feed.symbol || page.venue !== 'Binance Spot' || page.interval !== '1h' ||
+      !page.candles.some(c => c.closed && c.time * 1000 === close - HOUR)) {
+    throw new Error('Missing Spot close for Daily confirmation.');
+  }
+  return findFoundation(market, close, anchor, daily, page.candles, true);
 }
 
 export function classifyBtcEntryZone(close: number, anchor: Anchor, daily: Daily, candles: SpotChartCandle[]) {
@@ -110,12 +131,18 @@ function readShippedZoneContext(market: SpotZoneMarket): VerifiedZoneContext | u
 
 export async function readSpotEntryZone(market: SpotZoneMarket, close: number, payload: any,
   includeCurrentPurple = true): Promise<'impulse' | 'correction'> {
-  const feed = feeds[market];
-  const matches = (page: SpotChartPage) => page.symbol === feed.symbol && page.venue === 'Binance Spot' && page.interval === '1h';
   const recent = await readRecentContinuation(market, payload, Date.now());
   const { purple } = recent;
   if (purple.market !== market || purple.through !== close) throw new Error('Spot zone filter is awaiting the matching closed Spot hour.');
   if (includeCurrentPurple && purple.signals.some(signal => signal.closedAt * 1000 === close)) return 'impulse';
+  return (await recoverSpotZone(market, close, recent)).foundation ? 'correction' : 'impulse';
+}
+
+export async function recoverSpotZone(market: SpotZoneMarket, close: number, recent: VerifiedZoneContext) {
+  const feed = feeds[market];
+  const matches = (page: SpotChartPage) => page.symbol === feed.symbol && page.venue === 'Binance Spot' && page.interval === '1h';
+  const { purple } = recent;
+  if (purple.market !== market || purple.through !== close) throw new Error('Spot zone filter is awaiting the matching closed Spot hour.');
   const recentAnchor = [...purple.signals].reverse().find(signal => signal.closedAt * 1000 < close);
   const anchor = recentAnchor ?? archivedSpotZoneAnchor(market, close, archivedContinuation(market), recent)
     ?? archivedSpotZoneAnchor(market, close, readShippedZoneContext(market), recent);
@@ -140,7 +167,7 @@ export async function readSpotEntryZone(market: SpotZoneMarket, close: number, p
     for (let at = needed; at < close; at += HOUR) if (!covered.has(at))
       throw new Error('Spot zone filter cannot verify continuous closed Spot hours after archived Purple.');
   }
-  return classifySpotEntryZone(market, close, anchor, daily, candles);
+  return { anchor, foundation: findFoundation(market, close, anchor, daily, candles) };
 }
 
 export async function spotZoneAllowsNonPurple(market: SpotZoneMarket, close: number, payload: any): Promise<boolean> {

@@ -5,7 +5,8 @@ import { BtcSpotCloseShadow, btcGreenObservation } from './btcSpotCloseShadow';
 import { EMAIL_NOTIFICATION_POLICY, informationalEmailsEnabled } from './emailNotificationPolicy';
 import { ManualStopCandlePendingError, withManualDydxBodyQuarterPlan } from './dydxSignalBodyStop';
 import { btcCompanionEntryBlockReason } from './btcEntryMode';
-import { readSpotEntryZone, spotZoneAllowsNonPurple, spotZoneCorrectionStartEnabled, spotZoneFilterEnabled } from './btcZoneEntryFilter';
+import { spotZoneCorrectionStartEnabled, spotZoneFilterEnabled } from './btcZoneEntryFilter';
+import { SpotZoneSwitch } from './spotZoneSwitch';
 import { spotEntryModeExplicit, spotEntryModeStatus, spotManualEntryEnabled } from './spotEntryMode';
 import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
@@ -982,6 +983,7 @@ export class OpenLiquidityV2EthTradeMonitor {
   private archiveSeeded = false;
   private readonly processStartedAt = Date.now();
   private entryContinuity?: PurpleLineContinuity;
+  private zoneSwitch?: SpotZoneSwitch;
   private purpleEmailPromise?: Promise<void>;
   private btcSpotCloseShadow?: BtcSpotCloseShadow;
 
@@ -1174,6 +1176,15 @@ export class OpenLiquidityV2EthTradeMonitor {
     return [...rows.values()].sort((a, b) => b.closedAt - a.closedAt).slice(0, 16);
   }
 
+  getZoneStatus(close = Math.floor(Date.now() / HOUR_MS) * HOUR_MS) {
+    const market = this.config.market;
+    const enabled = spotZoneFilterEnabled(market);
+    const active = enabled && this.enabled() && this.gapDailyEnabled();
+    return { market, enabled, expectedThrough: close, ...(active && this.zoneSwitch
+      ? this.zoneSwitch.status(close)
+      : { through: null, phase: 'unknown' as const, reason: active ? 'starting' : 'inactive' }) };
+  }
+
   getStatus(): any {
     let state: EthMonitorState;
     try { state = readState(this.config); }
@@ -1199,6 +1210,7 @@ export class OpenLiquidityV2EthTradeMonitor {
       emailNotificationPolicy: EMAIL_NOTIFICATION_POLICY,
       gapDailyEntry: purpleLineSetupForMarket(this.config.market) ? {
         setup, setups, enabled: this.gapDailyEnabled(), env: spotEntryModeStatus(this.config.market)!.env,
+        ...(spotZoneFilterEnabled(this.config.market) && { zone: this.getZoneStatus() }),
         ...(spotZoneCorrectionStartEnabled(this.config.market) && { zoneEntryPolicy: {
           correctionStart: selectSpotEntrySetups(setups, 'correction'), impulse: setups, unverified: 'wait', priorityAtBoundary: 'correction'
         } }),
@@ -1596,31 +1608,39 @@ export class OpenLiquidityV2EthTradeMonitor {
     const entry = state.gapDailyEntry ||= {};
     const continuityActivation = this.entryContinuity?.activation();
     if (continuityActivation) entry.activatedAt = continuityActivation;
-    if (!entry.activatedAt || !continuityActivation && Date.parse(entry.activatedAt) < this.processStartedAt) {
+    const arming = !entry.activatedAt || !continuityActivation && Date.parse(entry.activatedAt) < this.processStartedAt;
+    if (arming) {
       entry.activatedAt = new Date().toISOString();
       entry.decision = { outcome: 'ARMED', at: entry.activatedAt, reason: 'Only candles closing after activation are eligible.' };
-      return;
     }
     const close = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
-    if (close <= Date.parse(entry.activatedAt) || Date.now() - close > 300_000 || entry.handledCandle === close) return;
+    const eligible = () => !arming && close > Date.parse(entry.activatedAt!) && Date.now() - close <= 300_000 && entry.handledCandle !== close;
+    const market = this.config.market as PurpleLineMarket;
+    const useZone = spotZoneFilterEnabled(market);
+    if (!eligible() && (!useZone || this.zoneSwitch && this.zoneSwitch.status(close).phase !== 'unknown')) return;
     let signal: SpotEntrySignal | undefined;
     const setups = spotEntrySetups(this.config.market);
     const label = setups.map(spotSetupLabel).join(' / ');
     try {
       const intrusions = this.latestSpotIntrusions(payload, close);
+      // Advance the switch even when flat entries are unavailable or no intrusion
+      // occurred. A retry of the boundary candle must use the same pre-Purple phase.
+      const zone = useZone ? await (this.zoneSwitch ??= new SpotZoneSwitch(market, stateFile(this.config) + '.zone.json'))
+        .advance(close, payload, intrusions) : undefined;
+      if (zone) result.zone = this.getZoneStatus(close);
+      if (!eligible()) return;
       if (!intrusions.length) {
         if (setups.some(setup => !spotSetupUsesPurple(setup))) this.observeBtcRestGreen(close, payload, intrusions);
         entry.decision = { outcome: 'NO_INTRUSION', candleClosedAt: new Date(close).toISOString() };
         return;
       }
-      const market = this.config.market as PurpleLineMarket;
       // Use the phase before a possible Purple on this candle starts the next impulse.
-      const splitByZone = spotZoneFilterEnabled(market) && spotZoneCorrectionStartEnabled(market);
-      const decisionZone = splitByZone ? await readSpotEntryZone(market, close, payload, false) : undefined;
+      const splitByZone = useZone && spotZoneCorrectionStartEnabled(market);
+      const decisionZone = splitByZone ? zone!.before : undefined;
       const selectedSetups = selectSpotEntrySetups(setups, decisionZone);
       let hadGreenCandidate = false;
       let green: ReturnType<typeof readGreenLineSignal> | undefined;
-      let purple: ReturnType<typeof readPurpleGapBreakSignal> | undefined;
+      let purple: ReturnType<typeof readPurpleGapBreakSignal> | undefined = zone ? Promise.resolve(zone.purple) : undefined;
       let rows: Promise<ReturnType<typeof dydxHourlyCandlesToFractalRows>> | undefined;
       const loadRows = async () => {
         const candles = await fetchDydxHourlyCandlesForMarket(this.config.market);
@@ -1645,7 +1665,7 @@ export class OpenLiquidityV2EthTradeMonitor {
               reason: !usesPurple && hadGreenCandidate ? 'No earlier matching Purple direction was verified.' : undefined };
             continue;
           }
-          if (!splitByZone && !usesPurple && spotZoneFilterEnabled(market) && !await spotZoneAllowsNonPurple(market, close, payload)) {
+          if (!splitByZone && !usesPurple && zone && zone.phase !== 'impulse') {
             rejection = { outcome: 'SPOT_ZONE_CORRECTION', reason: market + ' correction: entry requires a Purple signal candle.', setup };
             continue;
           }
@@ -1724,7 +1744,13 @@ export class OpenLiquidityV2EthTradeMonitor {
       await this.coordinator.exclusive(() => this.executeGapDailyEntry(state, accepted, result, closedRows, decisionZone));
     } catch (error) {
       result.gapDailyEntryPending = true;
-      entry.decision = { outcome: 'ERROR', at: nowNlIso(), reason: error instanceof Error ? error.message : String(error) };
+      if (!eligible() && !signal) {
+        result.zoneError = error instanceof Error ? error.message : String(error);
+        console.warn(this.config.market, 'Spot zone pending:', close, result.zoneError);
+        return;
+      }
+      entry.decision = { outcome: 'ERROR', at: nowNlIso(), candleClosedAt: new Date(close).toISOString(),
+        reason: error instanceof Error ? error.message : String(error) };
       console.error(`${this.config.asset} Spot ${label} entry check failed:`, entry.decision);
     }
     if (signal) this.capturePurpleTriggerEmail(state, signal, result);

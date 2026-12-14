@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import * as entry from '../src/services/ethGapDailyEntry';
 import * as green from '../src/services/greenLineEntry';
-import * as zones from '../src/services/btcZoneEntryFilter';
+import { SpotZoneSwitch } from '../src/services/spotZoneSwitch';
 import * as greenContinuation from '../src/research/greenContinuation';
 import * as gap from '../src/services/decentraderGapMonitor';
 import { ethIntrusionFuturesDeltaFeed, parseFuturesDeltaCandle } from '../src/services/intrusionFuturesDelta';
@@ -400,12 +400,13 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         process.env.IMX_ENTRY_MODE = phase === 'off' ? 'off' : 'green';
         process.env.SPOT_ZONE_FILTER_MARKETS = 'IMX-USD';
         process.env.SPOT_ZONE_CORRECTION_START_ENABLED = 'true';
-        const zone = jest.spyOn(zones, 'readSpotEntryZone');
-        if (phase === 'unknown' || phase === 'off') zone.mockRejectedValue(new Error('Unverified phase'));
-        else zone.mockResolvedValue(phase);
-        const purple = jest.spyOn(green, 'readPurpleGapBreakSignal').mockResolvedValue({
+        const zone = jest.spyOn(SpotZoneSwitch.prototype, 'advance');
+        const purple = jest.spyOn(green, 'readPurpleGapBreakSignal');
+        const current = {
           ...signal(), setup: 'purple-green-trail', gap: { lower: 85, upper: 115, candleTime: signal().time - 3600 }
-        });
+        };
+        if (phase === 'unknown' || phase === 'off') zone.mockRejectedValue(new Error('Unverified phase'));
+        else zone.mockResolvedValue({ before: phase, phase: 'impulse', purple: current } as any);
         const greenRead = jest.spyOn(green, 'readGreenLineSignal').mockResolvedValue(greenSignal());
         jest.spyOn(monitor, 'latestSpotIntrusions').mockReturnValue([{}]);
         const { payload } = inputs();
@@ -424,11 +425,15 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         });
         const managed: any = state();
         await monitor.checkGapDailyEntry(managed, payload, {});
-        if (phase !== 'off') expect(zone).toHaveBeenCalledWith(market, closeAt, payload, false);
+        if (phase !== 'off') expect(zone).toHaveBeenCalledWith(closeAt, payload, [{}]);
         else expect(zone).not.toHaveBeenCalled();
-        expect(purple).toHaveBeenCalledTimes(phase === 'correction' ? 1 : 0);
+        expect(purple).not.toHaveBeenCalled();
         expect(greenRead).toHaveBeenCalledTimes(phase === 'impulse' ? 1 : 0);
         expect(orders.placeOrder).toHaveBeenCalledTimes(expected ? 1 : 0);
+        if (expected) {
+          await monitor.checkGapDailyEntry(managed, payload, {});
+          expect(orders.placeOrder).toHaveBeenCalledTimes(1);
+        }
         if (expected) expect(orders.placeOrder.mock.calls[0][0]).toMatchObject({
           market, static_sl: 118, take_profits: [], gap_daily_entry: { setup: expected }
         });

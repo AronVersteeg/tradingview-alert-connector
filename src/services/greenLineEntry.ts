@@ -9,8 +9,7 @@ const HOUR = 3600;
 const feeds = { 'BTC-USD': binanceSpotChartFeed, 'ETH-USD': ethSpotChartFeed,
   'INJ-USD': injSpotChartFeed, 'SOL-USD': solSpotChartFeed, 'ZEC-USD': zecSpotChartFeed, 'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed };
 
-export function evaluateYellowIntrusionSignal(market: PurpleLineMarket, payload: any, intrusions: any[],
-  direction: 'long' | 'short', now = Date.now()): { time: number; closedAt: number; direction: 'long' | 'short' } | undefined {
+export function verifiedSpotHours(market: PurpleLineMarket, payload: any, now: number) {
   const config = purpleLineSetupForMarket(market);
   if (!config || payload?.source?.market !== market || payload.modelVersion !== config.modelVersion ||
       payload.quality?.causalModel !== true || payload.quality?.priceStepUsd !== config.priceStepUsd ||
@@ -26,6 +25,12 @@ export function evaluateYellowIntrusionSignal(market: PurpleLineMarket, payload:
       frames[1]?.startedAtMs !== time * 1000 || frames[1].t !== timestamp) {
     throw new Error(`${market} Yellow trailing is awaiting consecutive closed Spot intrusion hours.`);
   }
+  return { time, closedAt, timestamp };
+}
+
+export function evaluateYellowIntrusionSignal(market: PurpleLineMarket, payload: any, intrusions: any[],
+  direction: 'long' | 'short', now = Date.now()): { time: number; closedAt: number; direction: 'long' | 'short' } | undefined {
+  const { time, closedAt, timestamp } = verifiedSpotHours(market, payload, now);
   // Intrusion direction comes from its entrants, not a gap break or a later price move.
   return intrusions.some(row => row.timestamp === timestamp && row.direction === direction)
     ? { time, closedAt, direction } : undefined;
@@ -72,7 +77,8 @@ export async function readGreenLineSignal(market: PurpleLineMarket, payload: any
   return candidate && await hasGreenContinuation(market, payload, candidate, now) ? candidate : undefined;
 }
 
-export async function readPurpleGapBreakSignal(market: PurpleLineMarket, payload: any, intrusions: any[]): Promise<BtcPurpleTrailSignal | undefined> {
+export async function readPurpleGapBreakSignal(market: PurpleLineMarket, payload: any, intrusions: any[],
+  verifyZoneHistory = false): Promise<BtcPurpleTrailSignal | undefined> {
   if (!purpleLineSetupForMarket(market)) throw new Error('Unsupported Purple line market.');
   const now = Date.now();
   const page = await feeds[market].page();
@@ -80,6 +86,16 @@ export async function readPurpleGapBreakSignal(market: PurpleLineMarket, payload
   if (!green) return undefined;
   const timeline = timelineFromPayload({ ...payload, frames: payload.frames.slice(-2), gaps: payload.gaps.slice(-2) }, market);
   const daily = await readSpotDailyFractals(market, now);
+  if (verifyZoneHistory) {
+    if (daily.market !== market || daily.symbol !== page.symbol || daily.venue !== 'Binance Spot') {
+      throw new Error('Unverified Zone Daily source.');
+    }
+    // Keep the historical Purple coverage requirement on a potential break.
+    const closed = new Set(page.candles.filter(c => c.closed).map(c => c.time));
+    for (let i = 1; i <= 999; i++) {
+      if (!closed.has(green.closedAt - i * HOUR)) throw new Error('Incomplete Spot history for Zone Purple.');
+    }
+  }
   const purple = evaluatePurpleLineSignal(market, payload, intrusions, page, daily, now, timeline) as Omit<BtcPurpleTrailSignal, 'setup'> | undefined;
   return purple ? { ...purple, setup: 'purple-green-trail' } : undefined;
 }

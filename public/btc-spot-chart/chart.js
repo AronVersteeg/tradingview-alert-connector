@@ -54,7 +54,8 @@
   const zoneLight = zonesToggle ? byId('spotChartZoneLight') : null;
   if (zonesToggle) zonesToggle.parentElement.hidden = false;
   if (zoneLight) zoneLight.hidden = false;
-  let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0, zoneVerifiedAt = 0;
+  let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0;
+  let botZone, lightController, lightRetryAt = 0, lightFailed = false;
   let closedDataVersion = 0;
   const savedIntrusions = window.BTC_SPOT_INTRUSION_HISTORY;
   let intrusionLayer, intrusionHistory = savedIntrusions?.market === market && savedIntrusions.source === 'binance-spot-recorded-intrusions'
@@ -165,23 +166,55 @@
   function renderZoneLight(now = Date.now()) {
     if (!zoneLight) return;
     const currentHour = Math.floor(now / 3600000) * 3600000;
-    const bot = zoneSource?.filter;
+    const bot = botZone;
     const botKnown = typeof bot?.enabled === 'boolean';
     const mode = !botKnown ? 'Filterstatus onbekend'
       : bot?.enabled ? 'Filter actief' : 'Alleen weergave';
-    const phase = bot?.enabled ? (bot.through === currentHour && now - zoneVerifiedAt <= 75_000 ? bot.phase : undefined)
+    const phase = bot?.enabled ? (bot.through === currentHour && bot.expectedThrough === currentHour ? bot.phase : undefined)
       : botKnown ? (!zoneModel?.stale && zoneModel?.through * 1000 === currentHour ? zoneModel.phase : undefined)
       : undefined;
     const state = phase === 'impulse' || phase === 'correction' ? phase : 'unknown';
     zoneLight.dataset.phase = state;
-    const label = { impulse: 'Impuls', correction: 'Correctie', unknown: 'Onbekend' }[state];
-    const value = label + ' · ' + mode;
-    const title = bot?.enabled ? (state === 'impulse' ? 'Normale entryregels' : 'Zonder bevestigd Purple-signaal geen nieuwe standaardentry')
-      : 'Kleuren veranderen hier geen handelsregels';
+    const waiting = bot?.reason === 'verification_failed' ? 'Verificatie mislukt'
+      : bot?.reason === 'inactive' ? 'Monitor uit' : 'Wacht op bevestiging';
+    const label = { impulse: 'Impuls', correction: 'Correctie', unknown: waiting }[state];
+    const value = lightFailed ? 'Serverstatus niet bereikbaar' : label + ' · ' + mode;
+    const title = bot?.enabled && bot.through
+      ? 'Laatst verwerkt: ' + dateText(bot.through / 1000, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+      : mode;
     zoneLight.title = title;
     const caption = zoneLight.querySelector('span');
     if (caption && caption.textContent !== value) caption.textContent = value;
   }
+
+  // The light reads only the server checkpoint, even while the chart is loading.
+  async function refreshZoneLight() {
+    if (!active || destroyed || !zoneLight || lightController) return;
+    renderZoneLight();
+    if (Date.now() < lightRetryAt) return;
+    const controller = lightController = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(`/open-liquidity/v2/${asset}-spot-zone-status`, { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw new Error('Zone status unavailable');
+      const status = await response.json();
+      if (status.market !== market || typeof status.enabled !== 'boolean') throw new Error('Invalid zone status');
+      botZone = status;
+      lightFailed = false;
+      const pending = status.enabled && status.phase === 'unknown' && status.reason !== 'inactive';
+      lightRetryAt = Math.min(status.expectedThrough + 3600000, Date.now() + (pending ? 5000 : 60000));
+    } catch {
+      if (!active || destroyed) return;
+      botZone = undefined;
+      lightFailed = true;
+      lightRetryAt = Date.now() + 10000;
+    } finally {
+      clearTimeout(timeout);
+      lightController = undefined;
+      if (!destroyed) renderZoneLight();
+    }
+  }
+  const lightTimer = zoneLight && setInterval(refreshZoneLight, 5000);
 
   function projectZones() {
     renderZoneLight();
@@ -217,8 +250,7 @@
     renderZoneLight(now);
     const currentHour = Math.floor(now / 3600000) * 3600000;
     if (!zonesToggle || !active || destroyed || !initialData || zoneController ||
-        (zoneSource?.through >= currentHour && !(!zoneSource.filter ||
-          (zoneSource.filter.enabled && now - zoneVerifiedAt >= 30_000))) || now < zoneRetryAt) return;
+        zoneSource?.through >= currentHour || now < zoneRetryAt) return;
     const controller = zoneController = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     zoneRetryAt = Date.now() + 30000;
@@ -230,7 +262,6 @@
       if (result?.symbol !== symbol || result.venue !== 'Binance Spot' || !Array.isArray(result.purples) ||
           !Number.isSafeInteger(result.through) || result.through < (zoneSource?.through || 0)) throw new Error('Invalid zones');
       zoneSource = result;
-      zoneVerifiedAt = Date.now();
       projectZones();
     } catch {
       if (!zoneSource && zonesToggle.checked) byId('spotChartZoneStatus').textContent = 'Zones: bron niet beschikbaar';
@@ -938,12 +969,16 @@
   async function syncActivity() {
     active = inView && !document.hidden && navigator.onLine;
     if (!active) {
+      lightController?.abort();
+      if (!navigator.onLine) { lightFailed = true; botZone = undefined; renderZoneLight(); }
       zoneController?.abort();
       deltaController?.abort(); pocController?.abort();
       for (const overlay of retestLineOverlays) overlay.controller?.abort();
       clearTimeout(orderBlockHistoryTimer); orderBlockHistoryTimer = undefined; gestures?.cancel(); disconnect(); feedText(); return;
     }
     try {
+      lightRetryAt = 0;
+      void refreshZoneLight();
       await ensureChart();
       if (!active || destroyed) return;
       openStream();
@@ -1074,6 +1109,8 @@
   observer.observe(panel);
   window.addEventListener('pagehide', () => {
     destroyed = true;
+    clearInterval(lightTimer);
+    lightController?.abort();
     zoneController?.abort();
     for (const overlay of retestLineOverlays) overlay.controller?.abort();
     deltaController?.abort();

@@ -12,6 +12,8 @@ yarn-debug.log*
 yarn-error.log*
 
 # Runtime data
+/data/*.zone.json
+/data/*.zone.json.*.tmp
 pids
 *.pid
 *.seed
