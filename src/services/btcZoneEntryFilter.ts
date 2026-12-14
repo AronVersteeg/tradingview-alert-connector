@@ -47,10 +47,10 @@ export function classifyBtcEntryZone(close: number, anchor: Anchor, daily: Daily
   return 'impulse' as const;
 }
 
-export async function btcZoneAllowsNonPurple(close: number, payload: any): Promise<boolean> {
+export async function readBtcEntryZone(close: number, payload: any): Promise<'impulse' | 'correction'> {
   const { purple } = await readRecentContinuation('BTC-USD', payload, Date.now());
   if (purple.through !== close) throw new Error('BTC zone filter is awaiting the matching closed Spot hour.');
-  if (purple.signals.some(signal => signal.closedAt * 1000 === close)) return true;
+  if (purple.signals.some(signal => signal.closedAt * 1000 === close)) return 'impulse';
   const anchor = [...purple.signals].reverse().find(signal => signal.closedAt * 1000 < close);
   // No causal anchor in the verified recent window: do not infer an impulse.
   if (!anchor) throw new Error('BTC zone filter cannot verify a prior Purple anchor.');
@@ -63,5 +63,16 @@ export async function btcZoneAllowsNonPurple(close: number, payload: any): Promi
   const oldest = page.candles[0].time * 1000;
   const candles = oldest <= needed ? page.candles
     : [...(await binanceSpotChartFeed.page(oldest)).candles, ...page.candles];
-  return classifyBtcEntryZone(close, anchor, daily, candles) === 'impulse';
+  return classifyBtcEntryZone(close, anchor, daily, candles);
+}
+
+export async function btcZoneAllowsNonPurple(close: number, payload: any): Promise<boolean> {
+  return await readBtcEntryZone(close, payload) === 'impulse';
+}
+
+export async function btcZoneFilterLight(close: number, payload: any) {
+  const enabled = btcZoneFilterEnabled('BTC-USD');
+  if (!enabled || !payload) return { enabled, through: close, phase: 'unknown' as const };
+  try { return { enabled, through: close, phase: await readBtcEntryZone(close, payload) }; }
+  catch { return { enabled, through: close, phase: 'unknown' as const }; }
 }

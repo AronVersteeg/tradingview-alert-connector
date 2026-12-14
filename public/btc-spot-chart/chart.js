@@ -51,8 +51,10 @@
   let orderBlockLayer, orderBlockModel, orderBlockHistoryTimer;
   let gapLayer, gapTimeline = window.BTC_SPOT_GAP_TIMELINE, gapModel;
   const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb'].includes(asset) ? byId('spotChartZones') : null;
+  const zoneLight = zonesToggle ? byId('spotChartZoneLight') : null;
   if (zonesToggle) zonesToggle.parentElement.hidden = false;
-  let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0;
+  if (zoneLight) zoneLight.hidden = false;
+  let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0, zoneVerifiedAt = 0;
   let closedDataVersion = 0;
   const savedIntrusions = window.BTC_SPOT_INTRUSION_HISTORY;
   let intrusionLayer, intrusionHistory = savedIntrusions?.market === market && savedIntrusions.source === 'binance-spot-recorded-intrusions'
@@ -160,8 +162,30 @@
     byId('spotChartManualStatus').dataset.stale = 'true';
   });
 
+  function renderZoneLight(now = Date.now()) {
+    if (!zoneLight) return;
+    const currentHour = Math.floor(now / 3600000) * 3600000;
+    const bot = zoneSource?.filter;
+    const botKnown = typeof bot?.enabled === 'boolean';
+    const mode = asset === 'btc' && !botKnown ? 'Filterstatus onbekend'
+      : bot?.enabled ? 'Filter actief' : 'Alleen weergave';
+    const phase = bot?.enabled ? (bot.through === currentHour && now - zoneVerifiedAt <= 75_000 ? bot.phase : undefined)
+      : asset !== 'btc' || botKnown ? (!zoneModel?.stale && zoneModel?.through * 1000 === currentHour ? zoneModel.phase : undefined)
+      : undefined;
+    const state = phase === 'impulse' || phase === 'correction' ? phase : 'unknown';
+    zoneLight.dataset.phase = state;
+    const label = { impulse: 'Impuls', correction: 'Correctie', unknown: 'Onbekend' }[state];
+    const value = label + ' · ' + mode;
+    const title = bot?.enabled ? (state === 'impulse' ? 'Normale entryregels' : 'Zonder bevestigd Purple-signaal geen nieuwe standaardentry')
+      : 'Kleuren veranderen hier geen handelsregels';
+    zoneLight.title = title;
+    const caption = zoneLight.querySelector('span');
+    if (caption && caption.textContent !== value) caption.textContent = value;
+  }
+
   function projectZones() {
-    if (!zonesToggle?.checked || !gapLayer || !zoneSource || !candles.length) return;
+    renderZoneLight();
+    if (!zonesToggle || !gapLayer || !zoneSource || !candles.length) return;
     const status = byId('spotChartZoneStatus');
     if (!gapModel || !fractalModel) {
       status.textContent = 'Zones: wacht op ' + (!gapModel ? 'gapdata' : 'Daily-data');
@@ -173,7 +197,7 @@
     if (zoneInputs && inputs.every((value, i) => value === zoneInputs[i])) return;
     try {
       zoneModel = gapBoxes.buildSpotZones(zoneSource, fractalModel, analysisCandles(), gapModel, now, symbol);
-      gapLayer.setZones(zoneModel.zones);
+      gapLayer.setZones(zonesToggle.checked ? zoneModel.zones : []);
       zoneInputs = inputs;
       status.dataset.stale = String(zoneModel.stale || !zoneModel.phase);
       status.textContent = zoneModel.stale
@@ -185,11 +209,16 @@
       status.dataset.stale = 'true';
       status.textContent = 'Zones: onvoldoende data';
     }
+    renderZoneLight(now);
   }
 
   async function refreshZones() {
-    if (!zonesToggle?.checked || !active || destroyed || !initialData || zoneController ||
-        zoneSource?.through >= Math.floor(Date.now() / 3600000) * 3600000 || Date.now() < zoneRetryAt) return;
+    const now = Date.now();
+    renderZoneLight(now);
+    const currentHour = Math.floor(now / 3600000) * 3600000;
+    if (!zonesToggle || !active || destroyed || !initialData || zoneController ||
+        (zoneSource?.through >= currentHour && !(asset === 'btc' && (!zoneSource.filter ||
+          (zoneSource.filter.enabled && now - zoneVerifiedAt >= 30_000)))) || now < zoneRetryAt) return;
     const controller = zoneController = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     zoneRetryAt = Date.now() + 30000;
@@ -197,10 +226,11 @@
       const response = await fetch(`/open-liquidity/v2/${asset}-spot-zones`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('Zones unavailable');
       const result = await response.json();
-      if (controller.signal.aborted || destroyed || !zonesToggle.checked) return;
+      if (controller.signal.aborted || destroyed) return;
       if (result?.symbol !== symbol || result.venue !== 'Binance Spot' || !Array.isArray(result.purples) ||
           !Number.isSafeInteger(result.through) || result.through < (zoneSource?.through || 0)) throw new Error('Invalid zones');
       zoneSource = result;
+      zoneVerifiedAt = Date.now();
       projectZones();
     } catch {
       if (!zoneSource && zonesToggle.checked) byId('spotChartZoneStatus').textContent = 'Zones: bron niet beschikbaar';
@@ -210,14 +240,9 @@
   function toggleZones() {
     const status = byId('spotChartZoneStatus');
     status.hidden = !zonesToggle.checked;
-    if (!zonesToggle.checked) {
-      zoneController?.abort();
-      zoneRetryAt = 0;
-      gapLayer?.setZones([]);
-      zoneInputs = zoneModel = undefined;
-      return;
-    }
-    status.textContent = 'Zones: laden...';
+    if (!zonesToggle.checked) gapLayer?.setZones([]);
+    else status.textContent = 'Zones: laden...';
+    zoneInputs = undefined;
     projectZones();
     void refreshZones();
   }

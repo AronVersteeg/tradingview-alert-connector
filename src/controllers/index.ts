@@ -20,6 +20,7 @@ import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } f
 import { resolveSpotZoneContext } from '../research/spotZoneContext';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
+import { btcZoneFilterLight } from '../services/btcZoneEntryFilter';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
   coinGlassEthWhaleCollector,
@@ -999,7 +1000,8 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
 const spotZoneMarkets = ['BTC-USD', 'ETH-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD'] as const;
 type SpotZoneMarket = typeof spotZoneMarkets[number];
 type SpotZoneResult = { symbol: string; venue: 'Binance Spot'; from: number; through: number;
-  purples: { closedAt: number; direction: string; close: number }[] };
+  purples: { closedAt: number; direction: string; close: number }[];
+  filter?: Awaited<ReturnType<typeof btcZoneFilterLight>> };
 const spotZoneCache = new Map<SpotZoneMarket, { until: number; result: SpotZoneResult }>();
 const spotZonePending = new Map<SpotZoneMarket, Promise<SpotZoneResult>>();
 function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<SpotZoneResult> {
@@ -1016,21 +1018,24 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
     const archive = (tail && readRetestHistory(market, 'purple', tail) || readRetestHistory(market, 'purple'))?.context;
     if (!archive || archive.market !== market) throw new Error('Verified Spot zone archive unavailable.');
     let recent: typeof archive | undefined;
+    let payload: Awaited<ReturnType<NonNullable<ReturnType<typeof openLiquidityV2CollectorForMarket>>['getPayload']>> | undefined;
     try {
       const collector = openLiquidityV2CollectorForMarket(market);
       // Do not bootstrap cold collectors from a UI request. Persisted observations are sufficient if the same Spot checks pass.
       if (collector?.getStatus().observations) {
-        const payload = await collector.getPayload();
+        payload = await collector.getPayload();
         if (payload?.frames?.at(-1)?.startedAtMs + 3_600_000 > archive.through) {
           recent = (await readRecentContinuation(market, payload, now)).purple;
         }
       }
     } catch { /* Leave unknown chart hours unshaded. */ }
     const { from, through, signals } = resolveSpotZoneContext(archive, recent, now);
-    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through,
-      purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
     const close = expectedClosedThrough(now);
-    spotZoneCache.set(market, { until: through === close ? close + 3_600_000 : Date.now() + 30_000, result });
+    const filter = market === 'BTC-USD' ? await btcZoneFilterLight(close, recent?.through === close ? payload : undefined) : undefined;
+    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through, filter,
+      purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
+    const ready = through === close && (!filter?.enabled || filter.phase !== 'unknown');
+    spotZoneCache.set(market, { until: ready ? Math.min(close + 3_600_000, filter?.enabled ? Date.now() + 30_000 : Infinity) : Date.now() + 30_000, result });
     return result;
   }).finally(() => spotZonePending.delete(market));
   spotZonePending.set(market, task);
