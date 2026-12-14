@@ -92,10 +92,78 @@
     } };
   }
 
+  // Phase changes use close times (seconds), never the back-plotted Daily pivot.
+  function buildBtcZones(source, fractals, candles, gaps, nowMs = Date.now()) {
+    if ([source, fractals].some(input => input?.symbol !== 'BTCUSDT' || input.venue !== 'Binance Spot') ||
+        !Array.isArray(source.purples)) throw new Error('Invalid BTC zone source');
+    const hour = Math.floor(nowMs / 3600000) * HOUR;
+    const through = Math.min(hour, source.through / 1000, Date.parse(fractals.evaluatedThrough) / 1000, gaps.evaluatedThrough);
+    const from = Math.max(source.from / 1000, candles[0]?.time);
+    if (![from, through].every(t => Number.isSafeInteger(t) && t % HOUR === 0) || from >= through) {
+      throw new Error('No common zone history');
+    }
+    const prices = new Map(candles.filter(c => c.closed).map(c => [c.time + HOUR, c.close]));
+    const events = [];
+    for (const { closedAt, direction, close } of source.purples) {
+      if (closedAt > through || closedAt <= source.from / 1000) continue;
+      if (!Number.isSafeInteger(closedAt) || closedAt % HOUR || !['long', 'short'].includes(direction)) {
+        throw new Error('Invalid Purple signal');
+      }
+      if (closedAt > from && prices.get(closedAt) !== close) {
+        events.push({ at: closedAt });
+      } else events.push({ at: closedAt, direction });
+    }
+    for (const level of fractals.levels) {
+      if (level.timeframe !== 'D') continue;
+      const at = (Date.parse(level.confirmedAt) + 1) / 1000;
+      if (at <= through && at % HOUR === 0) events.push({ at, level });
+    }
+    // At midnight a fresh Purple takes precedence over a simultaneous confirmation.
+    events.sort((a, b) => a.at - b.at || Number(!!b.level) - Number(!!a.level));
+    const phases = [];
+    let active, phase;
+    for (const event of events) {
+      const { at, level, direction } = event;
+      if (level) {
+        if (!active || level.type !== (active.direction === 'long' ? 'HIGH' : 'LOW')) continue;
+        const pivot = Date.parse(level.pivotAt) / 1000;
+        const origin = level.originTime ?? pivot;
+        if (origin < active.at - HOUR && (level.originTime != null || pivot + 24 * HOUR <= active.at - HOUR)) continue;
+        // A partial pivot day cannot prove whether its extreme came before the kick.
+        phase = origin >= active.at - HOUR ? 'correction' : undefined;
+        active = undefined;
+      } else {
+        active = direction ? event : undefined;
+        phase = direction ? 'impulse' : undefined;
+      }
+      if (phases.at(-1)?.phase !== phase) phases.push({ at, phase });
+    }
+    const zones = [];
+    let index = 0;
+    for (const box of gaps.boxes) {
+      let left = Math.max(from, box.fromTime);
+      const right = Math.min(through, box.toTime);
+      const project = box.openEnded && through === hour;
+      if (left > right) continue;
+      while (index < phases.length && phases[index].at <= left) index++;
+      while (left < right || (project && left === right)) {
+        const end = Math.min(right, phases[index]?.at ?? Infinity);
+        const extend = project && end === right && phases[index]?.at !== right;
+        const kind = phases[index - 1]?.phase;
+        if (kind) zones.push({ fromTime: left, toTime: end, lower: box.lower, upper: box.upper, phase: kind, openEnded: extend });
+        if (phases[index]?.at !== end) break;
+        left = end;
+        index++;
+      }
+    }
+    return { zones, through, phase, stale: through < hour };
+  }
+
   class GapBoxPrimitive {
     constructor() {
       this.model = null; this.indices = new Map(); this.visible = true; this.lead = 10; this.lastIndex = 0;
       this.view = { zOrder: () => 'normal', renderer: () => ({ draw: (target) => this.draw(target) }) };
+      this.zoneView = { zOrder: () => 'bottom', renderer: () => ({ draw: target => this.drawZones(target) }) };
       this.axisViews = ['upper', 'lower'].map((edge) => ({
         coordinate: () => {
           const gap = this.model?.boxes.find((box) => box.openEnded);
@@ -113,7 +181,27 @@
     attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.requestUpdate = requestUpdate; }
     detached() { this.chart = this.series = this.requestUpdate = undefined; }
     updateAllViews() {}
-    paneViews() { return [this.view]; }
+    paneViews() { return this.zones?.length ? [this.view, this.zoneView] : [this.view]; }
+    setZones(zones) { this.zones = zones; this.requestUpdate?.(); }
+    drawZones(target) {
+      if (!this.zones?.length || !this.chart || !this.series) return;
+      const scale = this.chart.timeScale();
+      target.useMediaCoordinateSpace(({ context: ctx, mediaSize: { width } }) => {
+        ctx.save();
+        for (const zone of this.zones) {
+          const start = this.indices.get(zone.fromTime);
+          const end = zone.openEnded ? this.lastIndex + this.lead : this.indices.get(zone.toTime);
+          if (start === undefined || end === undefined) continue;
+          const x = scale.logicalToCoordinate(start), right = scale.logicalToCoordinate(end);
+          if (x == null || right == null || x >= width || right <= 0) continue;
+          const y = this.series.priceToCoordinate(zone.upper), bottom = this.series.priceToCoordinate(zone.lower);
+          if (y == null || bottom == null) continue;
+          ctx.fillStyle = zone.phase === 'impulse' ? 'rgba(0, 232, 40, .28)' : 'rgba(216, 0, 206, .25)';
+          ctx.fillRect(x, y, right - x, bottom - y);
+        }
+        ctx.restore();
+      });
+    }
     priceAxisViews() { return this.axisViews; }
     setData(model, candles) {
       this.model = model; this.indices = new Map();
@@ -157,7 +245,7 @@
     }
   }
 
-  const api = Object.freeze({ GAP_COLOR, timelineFromPayload, validateHistory, withDecentraderHistory, buildGapBoxes, GapBoxPrimitive });
+  const api = Object.freeze({ GAP_COLOR, timelineFromPayload, validateHistory, withDecentraderHistory, buildGapBoxes, buildBtcZones, GapBoxPrimitive });
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     root.BtcSpotGapBoxes = api;

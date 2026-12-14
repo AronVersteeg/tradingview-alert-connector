@@ -50,6 +50,9 @@
   let hourlyBoxLayer, hourlyBoxModel;
   let orderBlockLayer, orderBlockModel, orderBlockHistoryTimer;
   let gapLayer, gapTimeline = window.BTC_SPOT_GAP_TIMELINE, gapModel;
+  const zonesToggle = asset === 'btc' ? byId('spotChartZones') : null;
+  if (zonesToggle) zonesToggle.parentElement.hidden = false;
+  let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0;
   let closedDataVersion = 0;
   const savedIntrusions = window.BTC_SPOT_INTRUSION_HISTORY;
   let intrusionLayer, intrusionHistory = savedIntrusions?.market === market && savedIntrusions.source === 'binance-spot-recorded-intrusions'
@@ -157,12 +160,77 @@
     byId('spotChartManualStatus').dataset.stale = 'true';
   });
 
+  function projectZones() {
+    if (!zonesToggle?.checked || !gapLayer || !zoneSource || !candles.length) return;
+    const status = byId('spotChartZoneStatus');
+    if (!gapModel || !fractalModel) {
+      status.textContent = 'Zones: wacht op ' + (!gapModel ? 'gapdata' : 'Daily-data');
+      return;
+    }
+    // The chart watchdog rebuilds identical gap models between hourly closes.
+    const now = Date.now();
+    const inputs = [zoneSource, gapTimeline, gapModel.evaluatedThrough, fractalModel, closedDataVersion, Math.floor(now / 3600000)];
+    if (zoneInputs && inputs.every((value, i) => value === zoneInputs[i])) return;
+    try {
+      zoneModel = gapBoxes.buildBtcZones(zoneSource, fractalModel, analysisCandles(), gapModel, now);
+      gapLayer.setZones(zoneModel.zones);
+      zoneInputs = inputs;
+      status.dataset.stale = String(zoneModel.stale || !zoneModel.phase);
+      status.textContent = zoneModel.stale
+        ? 'Zones t/m ' + dateText(zoneModel.through, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+        : 'Zones: ' + ({ impulse: 'Impuls', correction: 'Correctie' }[zoneModel.phase] || 'onvoldoende data');
+    } catch {
+      zoneInputs = zoneModel = undefined;
+      gapLayer.setZones([]);
+      status.dataset.stale = 'true';
+      status.textContent = 'Zones: onvoldoende data';
+    }
+  }
+
+  async function refreshZones() {
+    if (!zonesToggle?.checked || !active || destroyed || !initialData || zoneController ||
+        zoneSource?.through >= Math.floor(Date.now() / 3600000) * 3600000 || Date.now() < zoneRetryAt) return;
+    const controller = zoneController = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    zoneRetryAt = Date.now() + 30000;
+    try {
+      const response = await fetch('/open-liquidity/v2/btc-spot-zones', { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw new Error('Zones unavailable');
+      const result = await response.json();
+      if (controller.signal.aborted || destroyed || !zonesToggle.checked) return;
+      if (result?.symbol !== symbol || result.venue !== 'Binance Spot' || !Array.isArray(result.purples) ||
+          !Number.isSafeInteger(result.through) || result.through < (zoneSource?.through || 0)) throw new Error('Invalid zones');
+      zoneSource = result;
+      projectZones();
+    } catch {
+      if (!zoneSource && zonesToggle.checked) byId('spotChartZoneStatus').textContent = 'Zones: bron niet beschikbaar';
+    } finally { clearTimeout(timeout); zoneController = undefined; }
+  }
+
+  function toggleZones() {
+    const status = byId('spotChartZoneStatus');
+    status.hidden = !zonesToggle.checked;
+    if (!zonesToggle.checked) {
+      zoneController?.abort();
+      zoneRetryAt = 0;
+      gapLayer?.setZones([]);
+      zoneInputs = zoneModel = undefined;
+      return;
+    }
+    status.textContent = 'Zones: laden...';
+    projectZones();
+    void refreshZones();
+  }
+  zonesToggle?.addEventListener('change', toggleZones);
+  if (zonesToggle?.checked) toggleZones();
+
   function updateGapProjection() {
     const status = byId('spotChartGapStatus');
     try {
       if (gapTimeline) gapModel = gapBoxes.buildGapBoxes(gapTimeline, Date.now(), symbol);
       if (!gapModel) return;
       gapLayer?.setData(gapModel, candles);
+      projectZones();
       const stale = gapModel.evaluatedThrough < Math.floor(Date.now() / 3_600_000) * 3600;
       const current = gapModel.boxes.find((box) => box.openEnded);
       const time = dateText(gapModel.evaluatedThrough, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -460,6 +528,7 @@
     try {
       fractalModel = fractals.projectFractals(fractalBundle, analysisCandles(), symbol);
       fractalLayer.setData(fractalModel.levels);
+      projectZones();
       updateGapFractalBreakouts();
       projectionStatus(`D/W/M closed through ${dateText(Date.parse(fractalModel.evaluatedThrough) / 1000, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
       if (fitFractals) candlesSeries.applyOptions({ autoscaleInfoProvider: fractalAutoscale });
@@ -708,6 +777,7 @@
         getBrokenOrderBlockRankLabels: () => orderBlockLayer?.getBrokenRankLabels() || [],
         getGapProjections: () => gapModel ? { ...gapModel, boxes: gapModel.boxes.map((box) => ({ ...box })) } : null,
         getGapIntrusionMarkers: () => (greenRetestLines.markers || []).map(marker => ({ ...marker })),
+        getZones: () => (zoneModel?.zones || []).map(zone => ({ ...zone })),
         getYellowIntrusionMarkers: () => yellowMarkers.map(marker => ({ ...marker })),
         getVisibleGapIntrusionMarkers: () => byId(greenRetestLines.toggle).checked ? (greenRetestLines.markers || []).map(marker => ({ ...marker })) : [],
         getGapWeeklyBreakouts: () => breakoutSnapshot('W'),
@@ -728,6 +798,7 @@
         feedText();
         updateYellows();
         updateGapProjection();
+        void refreshZones();
         void refreshFractals();
         void refreshIntrusionHistory();
         void refreshIntrusionDelta();
@@ -776,6 +847,7 @@
         hasMore = hasMore && page.hasMore;
         lastSourceTime = Math.max(lastSourceTime, Date.parse(page.fetchedAt));
         applyCandles(next);
+        void refreshZones();
         refreshRetestOverlays();
       } catch (error) {
         if (!initialData) message(`${symbol} candles are unavailable. Use refresh to retry.`, true);
@@ -841,6 +913,7 @@
   async function syncActivity() {
     active = inView && !document.hidden && navigator.onLine;
     if (!active) {
+      zoneController?.abort();
       deltaController?.abort(); pocController?.abort();
       for (const overlay of retestLineOverlays) overlay.controller?.abort();
       clearTimeout(orderBlockHistoryTimer); orderBlockHistoryTimer = undefined; gestures?.cancel(); disconnect(); feedText(); return;
@@ -849,6 +922,7 @@
       await ensureChart();
       if (!active || destroyed) return;
       openStream();
+      void refreshZones();
       refreshRetestOverlays();
       if (!initialData || Date.now() - lastRestAt > 30_000) void loadRecent();
       feedText();
@@ -975,6 +1049,7 @@
   observer.observe(panel);
   window.addEventListener('pagehide', () => {
     destroyed = true;
+    zoneController?.abort();
     for (const overlay of retestLineOverlays) overlay.controller?.abort();
     deltaController?.abort();
     pocController?.abort();

@@ -992,6 +992,19 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
     if (collector?.getStatus().liveReplayReady) return collector.getPayload();
   }, archivedOnly);
 
+// Zones follow every verified Spot Purple, including signals hidden by an open retest trade.
+router.get('/open-liquidity/v2/btc-spot-zones', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const { series } = await dashboardTracking('BTC-USD');
+    const { from, through, signals } = series.purple.context;
+    return res.send({ symbol: 'BTCUSDT', venue: 'Binance Spot', from, through,
+      purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) });
+  } catch {
+    return res.status(503).send({ error: 'BTC zone signals temporarily unavailable.' });
+  }
+});
+
 router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;

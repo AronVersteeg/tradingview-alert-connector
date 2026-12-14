@@ -1557,6 +1557,7 @@
           <label class="spot-chart-toggle" title="Public V2 gap edges"><input type="checkbox" id="spotChartGap" checked><i class="spot-fractal-swatch gap-box"></i>Gap</label>
           <label class="spot-chart-toggle" title="Saved Binance Spot intrusions at the 1H candle close, not candle open or mail time; no gap or fractal break required"><input type="checkbox" id="spotChartYellows"><i class="spot-fractal-swatch yellows"></i>Yellows</label>
           <label class="spot-gap-lead" title="Gap right edge: hours beyond the latest candle">+<input type="number" id="spotChartGapLead" value="10" min="1" max="72" step="1" aria-label="Gap right offset in 1H candles">h</label>
+          <label class="spot-chart-toggle" hidden title="Green: impulse from a Purple close. Purple: correction from the next confirmed Daily low after a short or high after a long."><input type="checkbox" id="spotChartZones"><i class="spot-fractal-swatch zones"></i>Zones</label>
           <label class="spot-chart-toggle" title="Daily fractals"><input type="checkbox" id="spotChartDaily" checked><i class="spot-fractal-swatch daily"></i>Daily</label>
           <label class="spot-chart-toggle" title="Weekly fractals"><input type="checkbox" id="spotChartWeekly" checked><i class="spot-fractal-swatch weekly"></i>Weekly</label>
           <label class="spot-chart-toggle" title="Recorded intrusion and a fresh gap edge close break on the same Binance Spot 1H candle"><input type="checkbox" id="spotChartGapIntrusions"><i class="spot-fractal-swatch gap-intrusion"></i>Intrusion / gap break</label>
@@ -1573,6 +1574,7 @@
         </div>
         <span id="spotChartFractalStatus" role="status">D/W/M pending</span>
         <span id="spotChartGapStatus" role="status">Gap pending</span>
+        <span id="spotChartZoneStatus" role="status" hidden></span>
         <span id="spotChartManualStatus" role="status">Manual levels pending</span>
         <span id="spotChartGapWeeklyStatus" role="status">Gap / W breaks pending</span>
         <span id="spotChartGapDailyStatus" role="status">Gap / D breaks pending</span>
