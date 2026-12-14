@@ -71,3 +71,21 @@ test('the fill sits behind candles and uses the same adjustable right edge as th
   layer.setZones([]);
   expect(layer.paneViews()).toHaveLength(1);
 });
+
+
+const { buildSpotZones } = require('../public/btc-spot-chart/gap-boxes.js');
+test.each(['ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT'] as const)(
+  '%s uses its own Purple, Daily and gap sources',
+  symbol => {
+    const source = { symbol, venue: 'Binance Spot', from: h(0) * 1000, through: h(120) * 1000, purples: [signal(5)] };
+    const fractals = { symbol, venue: 'Binance Spot', evaluatedThrough: new Date(h(120) * 1000).toISOString(),
+      levels: [daily(24, 1)] };
+    const chartGaps = buildGapBoxes({ symbol, venue: 'Binance Spot', records: candles.slice(0, 120).map(({ time }) => ({
+      availableAt: time + 3600, candleTime: time, lower: 95, upper: 105
+    })) }, h(120) * 1000, symbol);
+    const result = buildSpotZones(source, fractals, candles, chartGaps, h(120) * 1000, symbol);
+    expect(result.zones.map(({ phase }: { phase: string }) => phase)).toEqual(['impulse', 'correction']);
+    expect(() => buildSpotZones({ ...source, symbol: 'BTCUSDT' }, fractals, candles, chartGaps, h(120) * 1000, symbol)).toThrow('Spot zone source');
+    expect(() => buildSpotZones(source, { ...fractals, symbol: 'BTCUSDT' }, candles, chartGaps, h(120) * 1000, symbol)).toThrow('Spot zone source');
+  }
+);

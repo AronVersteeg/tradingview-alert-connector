@@ -50,7 +50,7 @@
   let hourlyBoxLayer, hourlyBoxModel;
   let orderBlockLayer, orderBlockModel, orderBlockHistoryTimer;
   let gapLayer, gapTimeline = window.BTC_SPOT_GAP_TIMELINE, gapModel;
-  const zonesToggle = asset === 'btc' ? byId('spotChartZones') : null;
+  const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb'].includes(asset) ? byId('spotChartZones') : null;
   if (zonesToggle) zonesToggle.parentElement.hidden = false;
   let zoneSource, zoneModel, zoneInputs, zoneController, zoneRetryAt = 0;
   let closedDataVersion = 0;
@@ -172,7 +172,7 @@
     const inputs = [zoneSource, gapTimeline, gapModel.evaluatedThrough, fractalModel, closedDataVersion, Math.floor(now / 3600000)];
     if (zoneInputs && inputs.every((value, i) => value === zoneInputs[i])) return;
     try {
-      zoneModel = gapBoxes.buildBtcZones(zoneSource, fractalModel, analysisCandles(), gapModel, now);
+      zoneModel = gapBoxes.buildSpotZones(zoneSource, fractalModel, analysisCandles(), gapModel, now, symbol);
       gapLayer.setZones(zoneModel.zones);
       zoneInputs = inputs;
       status.dataset.stale = String(zoneModel.stale || !zoneModel.phase);
@@ -194,7 +194,7 @@
     const timeout = setTimeout(() => controller.abort(), 20000);
     zoneRetryAt = Date.now() + 30000;
     try {
-      const response = await fetch('/open-liquidity/v2/btc-spot-zones', { signal: controller.signal, cache: 'no-store' });
+      const response = await fetch(`/open-liquidity/v2/${asset}-spot-zones`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('Zones unavailable');
       const result = await response.json();
       if (controller.signal.aborted || destroyed || !zonesToggle.checked) return;

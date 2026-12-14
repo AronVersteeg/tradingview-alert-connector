@@ -993,17 +993,24 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
   }, archivedOnly);
 
 // Zones follow every verified Spot Purple, including signals hidden by an open retest trade.
-router.get('/open-liquidity/v2/btc-spot-zones', async (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const { series } = await dashboardTracking('BTC-USD');
-    const { from, through, signals } = series.purple.context;
-    return res.send({ symbol: 'BTCUSDT', venue: 'Binance Spot', from, through,
-      purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) });
-  } catch {
-    return res.status(503).send({ error: 'BTC zone signals temporarily unavailable.' });
-  }
-});
+const spotZoneMarkets = ['BTC-USD', 'ETH-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD'] as const;
+for (const market of spotZoneMarkets) {
+  const symbol = market.replace('-USD', 'USDT');
+  const route = `/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zones`;
+  router.get(route, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const { series } = await dashboardTracking(market);
+      const context = series.purple.context;
+      if (context.market !== market) throw new Error('Unexpected Spot zone market.');
+      const { from, through, signals } = context;
+      return res.send({ symbol, venue: 'Binance Spot', from, through,
+        purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) });
+    } catch {
+      return res.status(503).send({ error: `${symbol} zone signals temporarily unavailable.` });
+    }
+  });
+}
 
 router.get('/open-liquidity/v2/green-continuation', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

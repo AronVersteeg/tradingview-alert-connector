@@ -93,9 +93,9 @@
   }
 
   // Phase changes use close times (seconds), never the back-plotted Daily pivot.
-  function buildBtcZones(source, fractals, candles, gaps, nowMs = Date.now()) {
-    if ([source, fractals].some(input => input?.symbol !== 'BTCUSDT' || input.venue !== 'Binance Spot') ||
-        !Array.isArray(source.purples)) throw new Error('Invalid BTC zone source');
+  function buildSpotZones(source, fractals, candles, gaps, nowMs = Date.now(), symbol = 'BTCUSDT') {
+    if (!['BTCUSDT', 'ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT'].includes(symbol) || [source, fractals].some(input => input?.symbol !== symbol || input.venue !== 'Binance Spot') ||
+        !Array.isArray(source.purples)) throw new Error('Invalid Spot zone source');
     const hour = Math.floor(nowMs / 3600000) * HOUR;
     const through = Math.min(hour, source.through / 1000, Date.parse(fractals.evaluatedThrough) / 1000, gaps.evaluatedThrough);
     const from = Math.max(source.from / 1000, candles[0]?.time);
@@ -245,7 +245,7 @@
     }
   }
 
-  const api = Object.freeze({ GAP_COLOR, timelineFromPayload, validateHistory, withDecentraderHistory, buildGapBoxes, buildBtcZones, GapBoxPrimitive });
+  const api = Object.freeze({ GAP_COLOR, timelineFromPayload, validateHistory, withDecentraderHistory, buildGapBoxes, buildSpotZones, buildBtcZones: buildSpotZones, GapBoxPrimitive });
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     root.BtcSpotGapBoxes = api;
