@@ -1620,9 +1620,10 @@
           <label><input type="radio" name="retest-strategy" value="atr-purple"><span>ATR Purple</span></label>
           <label><input type="radio" name="retest-strategy" value="atr-purple-plus"><span>ATR Purple +</span></label>
           <label><input type="radio" name="retest-strategy" value="combo"><span>Combi</span></label>
+          <label><input type="radio" name="retest-strategy" value="zone"><span>Zone</span></label>
         </fieldset>
         <label id="btcReplayComboControls" class="btc-replay-combo" hidden>
-          <span>Strategievolgorde</span>
+          <span id="btcReplayComboLabel">Strategievolgorde</span>
           <input id="btcReplayCombo" type="text" autocomplete="off" spellcheck="false" maxlength="100">
         </label>
         <label id="btcReplaySizingControls" class="btc-replay-sizing-switch" hidden>
@@ -1656,6 +1657,7 @@
         <div id="btcReplayTradePicker" class="btc-replay-picker" hidden>
           <select id="btcReplayTrade" aria-label="Gesimuleerde trade"></select>
           <output id="btcReplayTotalPnl" class="btc-replay-total-pnl"></output>
+          <output id="btcReplayPhasePnl" hidden></output>
         </div>
         <div id="btcReplayRiskControls" class="btc-replay-risk" hidden>
           <div class="btc-replay-risk-box">
@@ -1884,7 +1886,7 @@
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
   <script defer src="/assets/btc-spot-chart/chart.js"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=zone-retest-1"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');

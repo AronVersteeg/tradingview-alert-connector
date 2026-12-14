@@ -10,7 +10,7 @@ function init(market) {
   root.hidden = false;
   const el = id => document.getElementById(`btcReplay${id}`);
   const title = el('Title'), strategySwitch = el('Strategy');
-  const combo = el('Combo'), comboControls = el('ComboControls');
+  const combo = el('Combo'), comboControls = el('ComboControls'), comboLabel = el('ComboLabel');
   const load = el('Load'), year = el('Year'), select = el('Trade'), summary = el('Summary'), events = el('Events');
   select.setAttribute('aria-label', `Gesimuleerde ${asset}-trade`);
   const picker = el('TradePicker'), totalPnl = el('TotalPnl');
@@ -42,20 +42,29 @@ function init(market) {
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
-    'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' } };
+    'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' }, zone: { name: 'Zone', color: '#81caf0' } };
   const comboPresets = {
     BTC: 'atr-purple-plus,atr-purple,atr', ZEC: 'atr-purple,green,atr-purple-plus',
     ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
     IMX: 'atr,green', ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
   };
-  combo.value = comboPresets[asset];
+  const zonePresets = { BTC: 'atr', ETH: 'atr', ZEC: 'purple', WLD: 'atr,purple', IMX: 'green,purple',
+    CRV: 'purple', ARB: 'atr-purple,atr', SOL: 'atr-purple-plus,atr-purple,atr', INJ: 'purple' };
+  const selections = { combo: comboPresets[asset], zone: zonePresets[asset] };
+  const usesModes = value => value === 'combo' || value === 'zone';
   const strategyName = () => strategies[strategy].name;
   const entryStyle = trade => strategies[trade?.entryMode ?? strategy] ?? strategies[strategy];
   const entryLegend = legend.querySelector('.btc-replay-entry');
   function showStrategy() {
     root.dataset.strategy = strategy;
+    el('PhasePnl').hidden = true;
     title.textContent = `${asset} ${strategyName()} Retest`;
-    comboControls.hidden = strategy !== 'combo';
+    comboControls.hidden = !usesModes(strategy);
+    if (usesModes(strategy)) {
+      combo.value = selections[strategy];
+      combo.setAttribute('aria-invalid', 'false');
+      comboLabel.textContent = strategy === 'zone' ? 'Impulsvolgorde (beste achteraf ingevuld)' : 'Strategievolgorde';
+    }
     entryLegend.style.removeProperty('color');
     entryLegend.textContent = `${strategyName()}-entry`;
   }
@@ -96,13 +105,13 @@ function init(market) {
     const label = strategyName();
     const query = new URLSearchParams({ market, strategy: selectedStrategy });
     let modes;
-    if (selectedStrategy === 'combo') {
+    if (usesModes(selectedStrategy)) {
       modes = id && list ? list.modes : combo.value.split(',').map(mode => mode.trim().toLowerCase());
-      const valid = modes.length >= 2 && new Set(modes).size === modes.length &&
-        modes.every(mode => mode !== 'combo' && Object.hasOwn(strategies, mode)) &&
+      const valid = modes.length >= (selectedStrategy === 'zone' ? 1 : 2) && new Set(modes).size === modes.length &&
+        modes.every(mode => !usesModes(mode) && Object.hasOwn(strategies, mode)) &&
         (!modes.includes('atr-purple-plus') || modes.includes('atr-purple'));
       if (!id) combo.setAttribute('aria-invalid', String(!valid));
-      if (!valid) throw new Error('Gebruik minimaal twee verschillende modi. ATR Purple+ vereist ook ATR Purple.');
+      if (!valid) throw new Error(selectedStrategy === 'zone' ? 'Gebruik één of meer verschillende impulsmodi. ATR Purple+ vereist ook ATR Purple.' : 'Gebruik minimaal twee verschillende modi. ATR Purple+ vereist ook ATR Purple.');
       query.set('modes', modes.join(','));
     }
     if (id) query.set('id', id);
@@ -115,7 +124,7 @@ function init(market) {
       query.set('sizingEquity', String(inputs.equity));
       query.set('sizingPolicy', inputs.sizingPolicy);
     }
-    const endpoint = selectedStrategy === 'combo' ? 'combo-retest' : 'green-retest';
+    const endpoint = usesModes(selectedStrategy) ? `${selectedStrategy}-retest` : 'green-retest';
     const response = await fetch(`/open-liquidity/v2/${endpoint}?${query}`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`${asset} ${label}-retest tijdelijk niet beschikbaar.`);
     const data = await response.json();
@@ -324,7 +333,7 @@ function init(market) {
     if (comparison.hidden) return;
     const setupMode = signal => ({ 'green-line': 'green', 'atr-line': 'atr', 'purple-green-trail': 'purple',
       'atr-purple-line': 'atr-purple', 'atr-purple-plus-line': 'atr-purple-plus' })[signal.setup];
-    const modes = list.strategy === 'combo' ? list.modes : [list.strategy];
+    const modes = list.strategy === 'zone' ? [...new Set([...list.modes, 'atr-purple', 'purple'])] : list.strategy === 'combo' ? list.modes : [list.strategy];
     const matchedSignal = liveSignals?.find(signal => signal.signalAt === trade?.signalAt &&
       signal.direction === trade?.direction && setupMode(signal) === (trade?.entryMode ?? list.strategy));
     const match = matchedSignal?.position && compareRetestWithExecution(trade, [matchedSignal.position]);
@@ -462,6 +471,7 @@ function init(market) {
     const scenario = data.sizingScenario;
     status.textContent = [
       data.strategy === 'combo' ? `Combi: ${data.modes.join(',')}` : '',
+      data.strategy === 'zone' ? `Correctiestart: ATR Purple, anders Purple | Impuls/retry: ${data.modes.join(',')} | Geverifieerde momentopname tot ${date.format(data.zone.verifiedThrough)}; geen live uitslag` : '',
       `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
       scenario ? `Risico + onderpand (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Huidige dYdX-marktspecificaties; geen historisch onderpand of orderboek` : 'Budgetmodel zonder live-sizinglimieten',
       scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
@@ -508,18 +518,23 @@ function init(market) {
     riskFactor = riskBudget / list.riskBudgetUsd;
 
     let total = 0, known = 0;
+    const phaseTotals = { correction: 0, impulse: 0 };
     let included = 0;
     list.visible.forEach((trade, index) => {
       const state = trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
       const { value } = pnl(trade);
       if (trade.status === 'CLOSED') {
         included++;
-        if (value !== undefined) { total += value; known++; }
+        if (value !== undefined) {
+          total += value; known++;
+          if (Object.hasOwn(phaseTotals, trade.entryPhase)) phaseTotals[trade.entryPhase] += value;
+        }
       }
       const displayedAt = year.value ? trade.closedAt : trade.openedAt;
       const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
+      const phase = trade.entryPhase === 'correction' ? ' | Correctiestart' : trade.entryPhase === 'impulse' ? ' | Impuls' : '';
       const stateLabel = trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
-      select.options[index].textContent = `${trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode} | ${date.format(displayedAt)}`;
+      select.options[index].textContent = `${trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
     });
     const showTotal = known > 0 || included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';
@@ -529,6 +544,10 @@ function init(market) {
     const description = `Geschatte gesloten P&L${year.value ? ' in ' + year.value : ''}, ${basis}.` +
       (partialFunding ? ` Funding onvolledig bij ${partialFunding} trades.` : '') +
       (known < included ? ` ${included - known} zonder P&L niet meegeteld.` : '');
+    if (list.strategy === 'zone') {
+      el('PhasePnl').textContent = `Correctiestart ${pnlMoney.format(phaseTotals.correction)} · Impuls ${pnlMoney.format(phaseTotals.impulse)}`;
+      el('PhasePnl').hidden = false;
+    } else el('PhasePnl').hidden = true;
     totalPnl.value = amount;
     totalPnl.dataset.result = !known || amount === pnlMoney.format(0) ? 'flat' : total > 0 ? 'gain' : 'loss';
     totalPnl.title = description;
@@ -559,7 +578,7 @@ function init(market) {
     select.replaceChildren(...list.visible.map(trade => new Option('', trade.id)));
     if (list.visible.some(trade => trade.id === previous)) select.value = previous;
     select.hidden = !list.visible.length;
-    picker.hidden = list.strategy !== 'combo' && !year.value && !list.visible.length;
+    picker.hidden = !usesModes(list.strategy) && !year.value && !list.visible.length;
     if (!list.visible.length) {
       ++nonce;
       pause();
@@ -610,13 +629,14 @@ function init(market) {
 
   load.addEventListener('click', showList);
   combo.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && strategy === 'combo') {
+    if (event.key === 'Enter' && usesModes(strategy)) {
       event.preventDefault();
       showList();
     }
   });
   strategySwitch.addEventListener('change', event => {
     if (!Object.hasOwn(strategies, event.target.value) || strategy === event.target.value) return;
+    if (usesModes(strategy)) selections[strategy] = combo.value;
     strategy = event.target.value;
     showStrategy();
     showList();

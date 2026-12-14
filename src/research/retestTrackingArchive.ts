@@ -24,10 +24,18 @@ export type TrackingArchive = TrackingExtension & { revision: string };
 // Each verified suffix is published as one atomic file. Eligibility may only
 // consider immutable shipped archives, and must independently validate overlap and continuity.
 export function readTrackingArchive(market: PurpleLineMarket, shippedOnly = false): TrackingArchive | undefined {
+  return readArchive(market, (shippedOnly ? ['research-data/tracking'] : ['data/verified-retest', 'research-data/tracking']).map(dir => ({ dir, suffix: '.json' })));
+}
+
+export function readZoneRetestTrackingArchive(market: PurpleLineMarket) {
+  return readArchive(market, [{ dir: 'research-data/retest-zones', suffix: '.tracking.json' }]);
+}
+
+function readArchive(market: PurpleLineMarket, paths: { dir: string; suffix: string }[]): TrackingArchive | undefined {
   const asset = PURPLE_LINE_SETUPS[market].asset.toLowerCase();
   let latest: TrackingArchive | undefined;
-  for (const dir of shippedOnly ? ['research-data/tracking'] : ['data/verified-retest', 'research-data/tracking']) {
-    const file = path.resolve(__dirname, '../..', dir, asset + '.json');
+  for (const { dir, suffix } of paths) {
+    const file = path.resolve(__dirname, '../..', dir, asset + suffix);
     try {
       if (fs.statSync(file).size > 4 * 1024 * 1024) throw new Error('tracking archive too large');
       const raw = fs.readFileSync(file, 'utf8');
