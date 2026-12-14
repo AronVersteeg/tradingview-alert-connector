@@ -126,6 +126,7 @@ export function decodePurpleHistory(green: Series, file: PurpleHistory): Series 
   return { rows: green.rows, context: { ...context, signals } };
 }
 
+import { isOptionalZoneMarket } from '../services/paperMarkets';
 export function decodeGreenHistory(market: PurpleLineMarket, file: GreenHistoryArchive, now = Date.now()): Series {
   const setup = PURPLE_LINE_SETUPS[market];
   if ((file.market ?? 'BTC-USD') !== market || file.version !== GREEN_HISTORY_VERSION ||
@@ -136,7 +137,8 @@ export function decodeGreenHistory(market: PurpleLineMarket, file: GreenHistoryA
     throw new Error(`${market} Green history archive metadata or coverage is invalid.`);
   }
   for (const events of [file.greens, file.yellows]) {
-    let previous = file.from + HOUR;
+    // The rolling import has a verified preceding Spot hour for the first Yellow.
+    let previous = isOptionalZoneMarket(market) && events === file.yellows ? file.from : file.from + HOUR;
     for (const [at, direction] of events) {
       if (!isHour(at) || at <= previous || at > file.through || !isDirection(direction)) throw new Error(`Invalid ${market} Green event history.`);
       previous = at;

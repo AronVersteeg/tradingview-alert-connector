@@ -12,7 +12,9 @@
     WLDUSDT: 'binance-spot-wld-liquidation-cohorts-v2.1',
     IMXUSDT: 'binance-spot-imx-liquidation-cohorts-v2.1',
     CRVUSDT: 'binance-spot-crv-liquidation-cohorts-v2.1',
-    ARBUSDT: 'binance-spot-arb-liquidation-cohorts-v2.1'
+    ARBUSDT: 'binance-spot-arb-liquidation-cohorts-v2.1',
+    DOGEUSDT: 'binance-spot-doge-liquidation-cohorts-v2.1',
+    PEPEUSDT: 'binance-spot-pepe-liquidation-cohorts-v2.1'
   });
 
   function readReplay(payload, kind = 'purple', symbol = 'BTCUSDT') {

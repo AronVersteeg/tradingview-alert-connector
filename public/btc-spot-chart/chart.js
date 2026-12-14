@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const source = new URLSearchParams(location.search).get('source');
-  if (!['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb'].includes(source)) return;
+  if (!['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe'].includes(source)) return;
   const asset = source === 'open-v2' ? 'btc' : source.slice('open-v2-'.length);
   const baseAsset = asset.toUpperCase();
   const symbol = `${baseAsset}USDT`, market = `${baseAsset}-USD`;
@@ -35,7 +35,7 @@
   const byId = (id) => document.getElementById(id);
   const api = `/open-liquidity/v2/${asset}-spot-candles`;
   const streamUrls = [443, 9443].map(port => `wss://stream.binance.com:${port}/ws/${symbol.toLowerCase()}@kline_1h`);
-  const priceDigits = ['wld', 'imx', 'crv', 'arb'].includes(asset) ? 4 : asset === 'inj' ? 3 : 2;
+  const priceDigits = asset === 'pepe' ? 10 : asset === 'doge' ? 6 : ['wld', 'imx', 'crv', 'arb'].includes(asset) ? 4 : asset === 'inj' ? 3 : 2;
   const minPriceMove = 10 ** -priceDigits;
   const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
   let zone = 'Europe/Amsterdam';
@@ -50,7 +50,7 @@
   let hourlyBoxLayer, hourlyBoxModel;
   let orderBlockLayer, orderBlockModel, orderBlockHistoryTimer;
   let gapLayer, gapTimeline = window.BTC_SPOT_GAP_TIMELINE, gapModel;
-  const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb'].includes(asset) ? byId('spotChartZones') : null;
+  const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb', 'doge', 'pepe'].includes(asset) ? byId('spotChartZones') : null;
   const zoneLight = zonesToggle ? byId('spotChartZoneLight') : null;
   if (zonesToggle) zonesToggle.parentElement.hidden = false;
   if (zoneLight) zoneLight.hidden = false;
@@ -169,6 +169,7 @@
     const bot = botZone;
     const botKnown = typeof bot?.enabled === 'boolean';
     const mode = !botKnown ? 'Filterstatus onbekend'
+      : bot.observeOnly ? 'Simulatie'
       : bot?.enabled ? 'Filter actief' : 'Alleen weergave';
     const phase = bot?.enabled ? (bot.through === currentHour && bot.expectedThrough === currentHour ? bot.phase : undefined)
       : botKnown ? (!zoneModel?.stale && zoneModel?.through * 1000 === currentHour ? zoneModel.phase : undefined)

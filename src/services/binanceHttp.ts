@@ -187,6 +187,7 @@ function compactRequestError(error: any, host: string): Error {
   return new Error(`Binance ${host}${statusText}${codeText}: ${detail}`);
 }
 
+import { paperDataWindow, zoneOptedIn } from './paperMarkets';
 export async function binanceGet<T = any>(
   url: string,
   config?: AxiosRequestConfig
@@ -202,11 +203,15 @@ export async function binanceGet<T = any>(
     if (pending) return pending;
   }
   const run = async (): Promise<AxiosResponse<T>> => {
+    const symbol = config?.params?.symbol;
+    const paper = symbol === '1000PEPEUSDT' || (symbol === 'DOGEUSDT' || symbol === 'PEPEUSDT') &&
+      (!zoneOptedIn(symbol.replace('USDT', '-USD')) || config?.params?.interval !== '1h' && config?.params?.interval !== '1d');
     const weight = binanceRequestWeight(url, config);
     const budget = boundedInteger(process.env.BINANCE_REQUEST_WEIGHT_BUDGET_PER_MINUTE, 1200, 50, 2000);
     // Binance headers include other traffic on the same outbound IP.
     while (true) {
       const now = Date.now();
+      if (paper && !paperDataWindow(now)) throw new Error('Paper feed paused during live close.');
       if (state.cooldownUntil > now) throw cooldownError(host, state.cooldownUntil);
       state.requests = state.requests.filter((request) => request.at > now - 5 * MINUTE_MS);
       const minute = state.requests.filter((request) => request.at > now - MINUTE_MS);
@@ -221,6 +226,7 @@ export async function binanceGet<T = any>(
       }
       const waitMs = availableAt - now;
       if (waitMs <= 0) break;
+      if (paper && waitMs > 2000) throw new Error('Paper feed deferred: Binance busy.');
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
     const recovering = state.cooldownUntil > 0 && Date.now() < state.cooldownUntil + MINUTE_MS;

@@ -1247,6 +1247,8 @@
           <a class="map-nav-tab" id="pairTabImx" href="/decentrader/map?source=open-v2-imx">IMX</a>
           <a class="map-nav-tab" id="pairTabCrv" href="/decentrader/map?source=open-v2-crv">CRV</a>
           <a class="map-nav-tab" id="pairTabArb" href="/decentrader/map?source=open-v2-arb">ARB</a>
+          <a class="map-nav-tab" id="pairTabDoge" href="/decentrader/map?source=open-v2-doge">DOGE</a>
+          <a class="map-nav-tab" id="pairTabPepe" href="/decentrader/map?source=open-v2-pepe">PEPE</a>
           <a class="map-nav-tab" id="pairTabGold" href="/decentrader/map?source=open-v2-gold">Gold</a>
           <a class="map-nav-tab" id="pairTabSilver" href="/decentrader/map?source=open-v2-silver">Silver</a>
         </nav>
@@ -1890,16 +1892,17 @@
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');
-    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-gold', 'open-v2-silver']);
+    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe', 'open-v2-gold', 'open-v2-silver']);
     const activeSource = openV2Sources.has(requestedSource) ? requestedSource : 'decentrader';
     const isOpenStudy = activeSource !== 'decentrader';
     const isOpenV2 = openV2Sources.has(activeSource);
-    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb'].includes(activeSource);
+    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe'].includes(activeSource);
     const openV2Asset = isOpenV2 && activeSource !== 'open-v2' ? activeSource.slice('open-v2-'.length).toUpperCase() : 'BTC';
-    const hasCompactPriceView = isOpenV2 && ['INJ', 'SOL', 'ZEC', 'WLD', 'IMX', 'CRV', 'ARB'].includes(openV2Asset);
-    const hasFinePriceView = isOpenV2 && ['WLD', 'IMX', 'CRV', 'ARB'].includes(openV2Asset);
+    const hasCompactPriceView = isOpenV2 && ['INJ', 'SOL', 'ZEC', 'WLD', 'IMX', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const hasFinePriceView = isOpenV2 && ['WLD', 'IMX', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
     const hasIntrusionHistory = activeSource === 'decentrader' || isOpenV2;
-    const hasLiveTradePlan = activeSource !== 'open-v2';
+    const zoneOnly = ['DOGE', 'PEPE'].includes(openV2Asset);
+    const hasLiveTradePlan = !zoneOnly && activeSource !== 'open-v2';
     const openV2Market = openV2Asset === 'GOLD'
       ? 'PAXG-USD'
       : openV2Asset === 'SILVER'
@@ -1964,6 +1967,8 @@
     const pairTabImx = document.getElementById('pairTabImx');
     const pairTabCrv = document.getElementById('pairTabCrv');
     const pairTabArb = document.getElementById('pairTabArb');
+    const pairTabDoge = document.getElementById('pairTabDoge');
+    const pairTabPepe = document.getElementById('pairTabPepe');
     const pairTabGold = document.getElementById('pairTabGold');
     const pairTabSilver = document.getElementById('pairTabSilver');
     const btcSourceTabs = document.getElementById('btcSourceTabs');
@@ -2116,6 +2121,8 @@
     pairTabImx?.classList.toggle('is-active', activePair === 'IMX');
     pairTabCrv?.classList.toggle('is-active', activePair === 'CRV');
     pairTabArb?.classList.toggle('is-active', activePair === 'ARB');
+    pairTabDoge?.classList.toggle('is-active', activePair === 'DOGE');
+    pairTabPepe?.classList.toggle('is-active', activePair === 'PEPE');
     pairTabGold?.classList.toggle('is-active', activePair === 'GOLD');
     pairTabSilver?.classList.toggle('is-active', activePair === 'SILVER');
     pairTabBtc?.setAttribute('aria-current', activePair === 'BTC' ? 'page' : 'false');
@@ -2127,11 +2134,18 @@
     pairTabImx?.setAttribute('aria-current', activePair === 'IMX' ? 'page' : 'false');
     pairTabCrv?.setAttribute('aria-current', activePair === 'CRV' ? 'page' : 'false');
     pairTabArb?.setAttribute('aria-current', activePair === 'ARB' ? 'page' : 'false');
+    pairTabDoge?.setAttribute('aria-current', activePair === 'DOGE' ? 'page' : 'false');
+    pairTabPepe?.setAttribute('aria-current', activePair === 'PEPE' ? 'page' : 'false');
     pairTabGold?.setAttribute('aria-current', activePair === 'GOLD' ? 'page' : 'false');
     pairTabSilver?.setAttribute('aria-current', activePair === 'SILVER' ? 'page' : 'false');
     if (btcSourceTabs) btcSourceTabs.hidden = activePair !== 'BTC';
     const manualOverrideMarket = isOpenV2 ? openV2Market : 'BTC-USD';
-    if (manualOverrideCard) manualOverrideCard.hidden = false;
+    if (manualOverrideCard) manualOverrideCard.hidden = zoneOnly;
+    if (zoneOnly) {
+      manualOverrideForm.querySelectorAll('input,button,select').forEach(field => field.disabled = true);
+      document.getElementById('spotChartManual').closest('label').hidden = true;
+      document.getElementById('spotChartManualStatus').hidden = true;
+    }
     if (manualOverrideTitle) manualOverrideTitle.textContent = `${activePair} manual entry / TP override`;
     sourceTabDecentrader?.classList.toggle('is-active', activeSource === 'decentrader');
     sourceTabOpenV2?.classList.toggle('is-active', activeSource === 'open-v2');
@@ -2142,8 +2156,15 @@
         : openV2Asset === 'SILVER'
           ? 'Silver/USD XAG Liquidity Research'
           : `${openV2Asset}/USD Public Perp Liquidity V2`;
-      pageTitle.textContent = studyTitle;
-      document.title = studyTitle;
+      pageTitle.textContent = studyTitle + (zoneOnly ? ' | Zone-status onbekend' : '');
+      if (zoneOnly) {
+        fetch('/open-liquidity/v2/status?market=' + openV2Market, { cache: 'no-store' }).then(r => r.json()).then(status => {
+          if (status.market !== openV2Market || typeof status.execution?.autoTradeEnabled !== 'boolean') return;
+          const live = status.execution.autoTradeEnabled && status.execution.enabled;
+          document.title = pageTitle.textContent = studyTitle + (live ? ' | Zone-auto aan' : ' | Paper · alleen kijken');
+        }).catch(() => {});
+      }
+      document.title = pageTitle.textContent;
       if (domObserverPanel) domObserverPanel.hidden = true;
     } else {
       pageTitle.textContent = 'BTC/USD Decentrader Liquidity Timelapse';
@@ -2152,7 +2173,7 @@
 
     function money(value) {
       if (!Number.isFinite(Number(value))) return '-';
-      const decimals = hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
       return '$' + Number(value).toLocaleString('en-US', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -2162,7 +2183,7 @@
     function priceLevel(value) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed)) return '-';
-      const decimals = hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
       return parsed.toLocaleString('nl-NL', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -2322,7 +2343,7 @@
       const min = payload.range.minPrice;
       const max = payload.range.maxPrice;
       const paddingFloor = hasCompactPriceView
-        ? Math.max(0.1, liquiditySourcePriceStep() * 10)
+        ? Math.max(zoneOnly ? 0 : 0.1, liquiditySourcePriceStep() * 10)
         : 500;
       const padding = Math.max(paddingFloor, (max - min) * 0.01);
       return { min: min - padding, max: max + padding };
@@ -4466,6 +4487,8 @@
       if (isOpenV2 && openV2Asset === 'IMX') return 0.002;
       if (isOpenV2 && openV2Asset === 'CRV') return 0.001;
       if (isOpenV2 && openV2Asset === 'ARB') return 0.002;
+      if (isOpenV2 && openV2Asset === 'DOGE') return 0.0002;
+      if (isOpenV2 && openV2Asset === 'PEPE') return 0.000000005;
       if (isOpenV2 && openV2Asset === 'SOL') return 0.1;
       if (isOpenV2 && openV2Asset === 'ZEC') return 1;
       if (isOpenV2 && openV2Asset === 'SILVER') return 0.1;
@@ -4478,7 +4501,7 @@
         if (span > 1) return 0.01;
         return 0.002;
       }
-      if (isOpenV2 && ['CRV', 'ARB'].includes(openV2Asset)) {
+      if (isOpenV2 && ['CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset)) {
         if (span > 4) return 0.02;
         if (span > 1) return 0.01;
         return liquiditySourcePriceStep();
@@ -5834,6 +5857,7 @@
     }
 
     async function refreshManualOverride() {
+      if (zoneOnly) return;
       try {
         const response = await fetch(
           `${CLOUD_MANUAL_OVERRIDE_URL}?market=${encodeURIComponent(manualOverrideMarket)}&ts=${Date.now()}`,
@@ -6234,6 +6258,11 @@
     }
 
     function syncNotificationState() {
+      if (zoneOnly) {
+        alertsEnabled = false;
+        enableAlertsButton.hidden = true;
+        return;
+      }
       if (!('Notification' in window)) {
         alertsEnabled = false;
         enableAlertsButton.classList.remove('is-active');
@@ -6267,6 +6296,7 @@
     }
 
     async function enableAlerts() {
+      if (zoneOnly) return;
       if (!('Notification' in window)) {
         syncNotificationState();
         gapAlert.textContent = 'Browser notifications unavailable';
@@ -6416,7 +6446,7 @@
         }
       });
       jumpTimeInput?.addEventListener('change', jumpToSelectedTime);
-      enableAlertsButton.addEventListener('click', enableAlerts);
+      if (!zoneOnly) enableAlertsButton.addEventListener('click', enableAlerts);
       candleFilterButton.addEventListener('click', toggleCandleFilter);
       liveMonitorButton.addEventListener('click', () => {
         startLiveMonitor();
@@ -6427,7 +6457,7 @@
         loadManualOverrideForm(manualOverrideDirection.value);
       });
       manualAddTp?.addEventListener('click', () => addManualTpRow());
-      manualOverrideForm?.addEventListener('submit', armManualOverride);
+      if (!zoneOnly) manualOverrideForm?.addEventListener('submit', armManualOverride);
       manualOverrideForm?.addEventListener('invalid', manualOverrideInvalid, true);
       manualOverrideCancelEdit?.addEventListener('click', resetManualOverrideEditor);
       manualPlanList?.addEventListener('click', (event) => {
@@ -6466,7 +6496,7 @@
       syncNotificationState();
       syncCandleFilterState();
       try {
-        manualOverrideToken.value = window.sessionStorage?.getItem('decentraderManualOverrideToken') || '';
+        if (!zoneOnly) manualOverrideToken.value = window.sessionStorage?.getItem('decentraderManualOverrideToken') || '';
       } catch (error) {}
       resetManualTpRows();
       startLiveMonitor();

@@ -1,3 +1,4 @@
+import { isOptionalZoneMarket } from '../services/paperMarkets';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
@@ -29,8 +30,9 @@ export function readZoneRetestArchive(market: PurpleLineMarket): ZoneRetestArchi
 // The verified Spot phases and dYdX series must end at the same hour.
 // This snapshot is research-only: never use it for production order eligibility.
 export function readZoneRetestTracking(market: PurpleLineMarket, z: ZoneRetestArchive): TrackingReplay {
-  const tail = readZoneRetestTrackingArchive(market);
-  if (!tail || tail.through !== z.through) throw new Error('Zone and dYdX snapshot coverage diverge.');
+  // Paper imports already cover the entire verified period, without a separate tail.
+  const tail = isOptionalZoneMarket(market) ? undefined : readZoneRetestTrackingArchive(market);
+  if (!isOptionalZoneMarket(market) && tail?.through !== z.through) throw new Error('Zone and dYdX snapshot coverage diverge.');
   const read = (mode: 'green' | 'purple' | 'atr' | 'atr-purple') => {
     const data = readRetestHistory(market, mode, tail);
     if (!data || data.context.from !== z.from || data.context.through !== z.through) throw new Error('Spot signals not aligned.');

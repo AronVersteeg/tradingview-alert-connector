@@ -1,15 +1,15 @@
 import express from 'express';
 import path from 'path';
-import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed, arbSpotChartFeed, zecSpotChartFeed } from '../services/binanceSpotChart';
+import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed, arbSpotChartFeed, dogeSpotChartFeed, pepeSpotChartFeed, zecSpotChartFeed } from '../services/binanceSpotChart';
 import { binanceCooldownHttpResponse } from '../services/binanceHttp';
-import { btcFractalProjectionFeed, ethFractalProjectionFeed, injFractalProjectionFeed, solFractalProjectionFeed, wldFractalProjectionFeed, imxFractalProjectionFeed, crvFractalProjectionFeed, arbFractalProjectionFeed, zecFractalProjectionFeed } from '../services/btcFractalProjections';
-import { btcIntrusionFuturesDeltaFeed, ethIntrusionFuturesDeltaFeed, injIntrusionFuturesDeltaFeed, solIntrusionFuturesDeltaFeed, wldIntrusionFuturesDeltaFeed, imxIntrusionFuturesDeltaFeed, crvIntrusionFuturesDeltaFeed, arbIntrusionFuturesDeltaFeed, zecIntrusionFuturesDeltaFeed, validateDeltaHours } from '../services/intrusionFuturesDelta';
-import { btcIntrusionSpotPocFeed, ethIntrusionSpotPocFeed, injIntrusionSpotPocFeed, solIntrusionSpotPocFeed, wldIntrusionSpotPocFeed, imxIntrusionSpotPocFeed, crvIntrusionSpotPocFeed, arbIntrusionSpotPocFeed, zecIntrusionSpotPocFeed, validatePocHour } from '../services/intrusionSpotPoc';
+import { btcFractalProjectionFeed, ethFractalProjectionFeed, injFractalProjectionFeed, solFractalProjectionFeed, wldFractalProjectionFeed, imxFractalProjectionFeed, crvFractalProjectionFeed, arbFractalProjectionFeed, dogeFractalProjectionFeed, pepeFractalProjectionFeed, zecFractalProjectionFeed } from '../services/btcFractalProjections';
+import { btcIntrusionFuturesDeltaFeed, ethIntrusionFuturesDeltaFeed, injIntrusionFuturesDeltaFeed, solIntrusionFuturesDeltaFeed, wldIntrusionFuturesDeltaFeed, imxIntrusionFuturesDeltaFeed, crvIntrusionFuturesDeltaFeed, arbIntrusionFuturesDeltaFeed, dogeIntrusionFuturesDeltaFeed, pepeIntrusionFuturesDeltaFeed, zecIntrusionFuturesDeltaFeed, validateDeltaHours } from '../services/intrusionFuturesDelta';
+import { btcIntrusionSpotPocFeed, ethIntrusionSpotPocFeed, injIntrusionSpotPocFeed, solIntrusionSpotPocFeed, wldIntrusionSpotPocFeed, imxIntrusionSpotPocFeed, crvIntrusionSpotPocFeed, arbIntrusionSpotPocFeed, dogeIntrusionSpotPocFeed, pepeIntrusionSpotPocFeed, zecIntrusionSpotPocFeed, validatePocHour } from '../services/intrusionSpotPoc';
 
 export const btcSpotChartRouter = express.Router();
 
 for (const [asset, feed] of [['btc', btcIntrusionSpotPocFeed], ['eth', ethIntrusionSpotPocFeed], ['inj', injIntrusionSpotPocFeed],
-  ['sol', solIntrusionSpotPocFeed], ['wld', wldIntrusionSpotPocFeed], ['imx', imxIntrusionSpotPocFeed], ['crv', crvIntrusionSpotPocFeed], ['arb', arbIntrusionSpotPocFeed], ['zec', zecIntrusionSpotPocFeed]] as const) {
+  ['sol', solIntrusionSpotPocFeed], ['wld', wldIntrusionSpotPocFeed], ['imx', imxIntrusionSpotPocFeed], ['crv', crvIntrusionSpotPocFeed], ['arb', arbIntrusionSpotPocFeed], ['doge', dogeIntrusionSpotPocFeed], ['pepe', pepeIntrusionSpotPocFeed], ['zec', zecIntrusionSpotPocFeed]] as const) {
   btcSpotChartRouter.get(`/open-liquidity/v2/${asset}-intrusion-spot-poc`, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     let hour: number;
@@ -30,7 +30,7 @@ btcSpotChartRouter.use('/assets/btc-spot-chart', express.static(
 ));
 
 for (const [asset, feed] of [['btc', btcIntrusionFuturesDeltaFeed], ['eth', ethIntrusionFuturesDeltaFeed], ['inj', injIntrusionFuturesDeltaFeed],
-  ['sol', solIntrusionFuturesDeltaFeed], ['wld', wldIntrusionFuturesDeltaFeed], ['imx', imxIntrusionFuturesDeltaFeed], ['crv', crvIntrusionFuturesDeltaFeed], ['arb', arbIntrusionFuturesDeltaFeed], ['zec', zecIntrusionFuturesDeltaFeed]] as const) {
+  ['sol', solIntrusionFuturesDeltaFeed], ['wld', wldIntrusionFuturesDeltaFeed], ['imx', imxIntrusionFuturesDeltaFeed], ['crv', crvIntrusionFuturesDeltaFeed], ['arb', arbIntrusionFuturesDeltaFeed], ['doge', dogeIntrusionFuturesDeltaFeed], ['pepe', pepeIntrusionFuturesDeltaFeed], ['zec', zecIntrusionFuturesDeltaFeed]] as const) {
   btcSpotChartRouter.get(`/open-liquidity/v2/${asset}-intrusion-futures-delta`, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const query = req.query.hours;
@@ -56,6 +56,8 @@ for (const [asset, candles, fractals] of [
   ['imx', imxSpotChartFeed, imxFractalProjectionFeed],
   ['crv', crvSpotChartFeed, crvFractalProjectionFeed],
   ['arb', arbSpotChartFeed, arbFractalProjectionFeed],
+  ['doge', dogeSpotChartFeed, dogeFractalProjectionFeed],
+  ['pepe', pepeSpotChartFeed, pepeFractalProjectionFeed],
   ['zec', zecSpotChartFeed, zecFractalProjectionFeed]
 ] as const) {
   btcSpotChartRouter.get(`/open-liquidity/v2/${asset}-spot-candles`, async (req, res) => {

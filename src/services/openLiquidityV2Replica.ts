@@ -37,19 +37,19 @@ function memoryUsageMb(): { rss: number; heapUsed: number; heapTotal: number } {
   };
 }
 
-type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'SOL-USD' | 'ZEC-USD' | 'WLD-USD' | 'IMX-USD' | 'CRV-USD' | 'ARB-USD' | 'PAXG-USD' | 'XAG-USD';
-type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'XAUUSDT' | 'PAXGUSDT' | 'XAGUSDT';
+type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'SOL-USD' | 'ZEC-USD' | 'WLD-USD' | 'IMX-USD' | 'CRV-USD' | 'ARB-USD' | 'DOGE-USD' | 'PEPE-USD' | 'PAXG-USD' | 'XAG-USD';
+type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT' | 'XAUUSDT' | 'PAXGUSDT' | 'XAGUSDT';
 type ReplicaVenue = 'spot' | 'futures';
 
 type ReplicaMarketConfig = {
   market: ReplicaMarket;
   symbol: ReplicaSymbol;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
   modelVersion: string;
   priceStepUsd: number;
   historyDirectoryName: string;
-  historyEnv: string;
-  enabledEnv: string;
+  historyEnv?: string;
+  enabledEnv?: string;
   venue?: ReplicaVenue;
   confirmationSymbol?: ReplicaSymbol;
   minimumSourceHours?: number;
@@ -530,7 +530,8 @@ function replicaSnapshot(
   options: ReplayOptions,
   first: boolean
 ): ReplicaSnapshot {
-  const priceStepUsd = Math.max(0.0001, finite(options.priceStepUsd) || BTC_CONFIG.priceStepUsd);
+  const priceStepUsd = replicaStep(options);
+  const precision = priceStepUsd === 5e-9 ? 11 : priceStepUsd === .0002 ? 6 : 4;
   const sourceLabel = options.sourceLabel || 'binance-spot';
   const allZones = [...state.bins.values()].map((bin) => zoneFromBin(bin, priceStepUsd, sourceLabel));
   const referencePrice = ohlc4(candle);
@@ -555,11 +556,11 @@ function replicaSnapshot(
     modelVersion: options.modelVersion || BTC_CONFIG.modelVersion,
     effectiveAt: new Date(candle.timestampMs).toISOString(),
     observedAt: options.observedAt || new Date().toISOString(),
-    referencePrice: rounded(referencePrice, 4),
-    open: rounded(candle.open, 4),
-    close: rounded(candle.close, 4),
-    high: rounded(candle.high, 4),
-    low: rounded(candle.low, 4),
+    referencePrice: rounded(referencePrice, precision),
+    open: rounded(candle.open, precision),
+    close: rounded(candle.close, precision),
+    high: rounded(candle.high, precision),
+    low: rounded(candle.low, precision),
     sourceHours: Math.min(state.nextIndex, options.cohortWindowHours || COHORT_WINDOW_HOURS),
     availableSources: [sourceLabel],
     activeCohortCount: allZones.reduce((sum, zone) => sum + zone.relativeCount, 0),
@@ -570,8 +571,12 @@ function replicaSnapshot(
   };
 }
 
+function replicaStep(options: ReplayOptions) {
+  return options.priceStepUsd === 5e-9 ? 5e-9 : Math.max(0.0001, finite(options.priceStepUsd) || BTC_CONFIG.priceStepUsd);
+}
+
 function advanceReplicaState(state: ReplicaReplayState, candle: SpotCandle, options: ReplayOptions): void {
-  const step = Math.max(0.0001, finite(options.priceStepUsd) || BTC_CONFIG.priceStepUsd);
+  const step = replicaStep(options);
   sweepBins(state.bins, candle, step);
   expireBirths(state.bins, state.birthKeysByIndex, state.nextIndex - options.cohortWindowHours!);
   addCandleCohorts(state.bins, state.birthKeysByIndex, candle, state.nextIndex, step);
@@ -875,7 +880,7 @@ export class OpenLiquidityV2ReplicaCollector {
   constructor(private readonly config: ReplicaMarketConfig = BTC_CONFIG) {}
 
   private enabled(): boolean {
-    return enabled(this.config.enabledEnv, true);
+    return this.config.enabledEnv ? enabled(this.config.enabledEnv, true) : true;
   }
 
   private pollMinutes(): number {
@@ -883,7 +888,7 @@ export class OpenLiquidityV2ReplicaCollector {
   }
 
   historyDirectory(): string {
-    const explicit = String(process.env[this.config.historyEnv] || '').trim();
+    const explicit = this.config.historyEnv ? String(process.env[this.config.historyEnv] || '').trim() : '';
     if (explicit) return explicit;
     const domDirectory = String(process.env.DECENTRALIZED_DOM_HISTORY_DIR || '').trim();
     if (domDirectory) return path.join(path.dirname(domDirectory), this.config.historyDirectoryName);

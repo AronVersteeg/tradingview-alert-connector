@@ -1,3 +1,4 @@
+import { isOptionalZoneMarket } from '../services/paperMarkets';
 import axios from 'axios';
 import { buildDirectionalPlan } from '../services/decentraderGapMonitor';
 import { DEFAULT_ENTRY_RISK_UTILIZATION } from '../services/dydx_v4/entryRiskGuard';
@@ -34,6 +35,9 @@ export function parseRetestSizingQuery(query: Record<string, unknown>): Scenario
 }
 
 export function loadRetestMarketTerms(market: PurpleLineMarket): Promise<MarketTerms> {
+  // Match rolling-retest market-terms.json; these are not live order parameters.
+  if (isOptionalZoneMarket(market)) return Promise.resolve({ initialMarginFraction: 0.1,
+    stepSize: market === 'DOGE-USD' ? 100 : 10000000, observedAt: '2026-12-08T11:09:32.9319167Z' });
   const now = Date.now();
   const cached = marketTermsCache.get(market);
   if (cached && cached.expiresAt > now) return cached.request;
@@ -60,16 +64,19 @@ export function loadRetestMarketTerms(market: PurpleLineMarket): Promise<MarketT
 export function retestSizing(market: PurpleLineMarket, terms: MarketTerms, riskBudgetUsd: number, equity = defaultEquity(riskBudgetUsd)) {
   const riskPct = riskBudgetUsd / equity;
   const riskBudget = { riskBudgetUsd, riskPct, cappedByPct: false, source: 'fixed-usd' as const };
-  const sizingMode = String(process.env.DECENTRADER_TRADE_SIZING_MODE || 'growth').trim().toLowerCase();
+  const sizingMode = isOptionalZoneMarket(market) ? 'growth' : String(process.env.DECENTRADER_TRADE_SIZING_MODE || 'growth').trim().toLowerCase();
+  const stopParameters = isOptionalZoneMarket(market)
+    ? { window: 2, lookback: 72, bufferPct: .001, minDistancePct: .0025, maxDistancePct: .30 } : undefined;
   const { initialMarginFraction, stepSize, observedAt: marketTermsObservedAt } = terms;
   const policy: RetestPolicy = {
+    ...(stopParameters && { stopParameters }),
     planEntry({ known, signal, entryPrice }) {
       const logged = market === 'BTC-USD' && signal.closedAt === LOGGED_REFERENCE.close && signal.direction === LOGGED_REFERENCE.direction;
       const referencePrice = logged ? LOGGED_REFERENCE.price : entryPrice;
       const marketInfo = { oraclePrice: referencePrice, initialMarginFraction, stepSize };
       const plan = buildDirectionalPlan(signal.direction, { equity, freeCollateral: equity, openPositionsCount: 0,
         markets: { [market]: marketInfo } }, marketInfo, known, known.length - 1, undefined, undefined,
-        { longTp: [], shortTp: [] }, entryPrice, sizingMode, { riskBudget });
+        { longTp: [], shortTp: [] }, entryPrice, sizingMode, { riskBudget, ...(stopParameters && { stopParameters }) });
       return { stop: plan.stop, size: plan.sizing.size, stepSize,
         executionBudget: riskBudgetUsd * DEFAULT_ENTRY_RISK_UTILIZATION, limitedBy: plan.sizing.limitedBy,
         referencePrice, referenceSource: logged ? 'logged-indexer' : 'candle-open' };

@@ -1,3 +1,4 @@
+import { isOptionalZoneMarket, optionalZones, optionalZoneInstrument, zoneOptedIn } from './paperMarkets';
 import { btcEntryModeStatus } from './btcEntryMode';
 import { parseEntryModes } from './entryModeSelection';
 
@@ -13,6 +14,12 @@ const PAIR_MODES = {
 } as const;
 
 export function spotEntryModeStatus(market: string) {
+  if (isOptionalZoneMarket(market)) {
+    const config = optionalZones[market];
+    return { env: config.env, ...parseEntryModes(zoneOptedIn(market) ? config.modes : 'off'),
+      explicit: true, legacyFallback: false, default: 'off', legacyEnv: undefined,
+      positionManagement: 'Zone only; no manual orders' };
+  }
   if (market === 'BTC-USD') return { ...btcEntryModeStatus(), explicit: true, legacyFallback: false };
   if (!Object.prototype.hasOwnProperty.call(PAIR_MODES, market)) return undefined;
   const config = PAIR_MODES[market as keyof typeof PAIR_MODES];
@@ -26,6 +33,7 @@ export function spotEntryModeStatus(market: string) {
 }
 
 export function spotManualEntryEnabled(market: string): boolean {
+  if (optionalZoneInstrument(market)) return false;
   const status = spotEntryModeStatus(market);
   return !status || status.mode === 'manual';
 }

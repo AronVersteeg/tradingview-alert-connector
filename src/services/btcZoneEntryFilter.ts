@@ -3,7 +3,7 @@ import type { RetestContext } from '../research/greenRetest';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
 import { binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed,
-  arbSpotChartFeed, type SpotChartCandle, type SpotChartPage } from './binanceSpotChart';
+  arbSpotChartFeed, dogeSpotChartFeed, pepeSpotChartFeed, type SpotChartCandle, type SpotChartPage } from './binanceSpotChart';
 import { latestExpectedFractalClose, type DailyFractalHistorySnapshot } from './binanceDailyFractalHistory';
 import { readSpotDailyFractals } from './ethGapDailyEntry';
 
@@ -14,7 +14,7 @@ export type Foundation = { confirmedAt: number; extremeAt: number; price: number
 type Daily = Pick<DailyFractalHistorySnapshot, 'market' | 'symbol' | 'venue' | 'interval' | 'stale' | 'latestClosedCandleAt' | 'records'>;
 
 const feeds = { 'BTC-USD': binanceSpotChartFeed, 'ETH-USD': ethSpotChartFeed, 'ZEC-USD': zecSpotChartFeed,
-  'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed } as const;
+  'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed, 'DOGE-USD': dogeSpotChartFeed, 'PEPE-USD': pepeSpotChartFeed } as const;
 export type SpotZoneMarket = keyof typeof feeds;
 export const spotZoneMarkets = Object.freeze(Object.keys(feeds) as SpotZoneMarket[]);
 export function isSpotZoneMarket(market: string): market is SpotZoneMarket {
@@ -23,12 +23,15 @@ export function isSpotZoneMarket(market: string): market is SpotZoneMarket {
 export function btcZoneFilterEnabled(market: string, value = process.env.BTC_ZONE_FILTER_ENABLED): boolean {
   return market === 'BTC-USD' && value === 'true';
 }
+import { isOptionalZoneMarket, zoneOptedIn } from './paperMarkets';
 export function spotZoneFilterEnabled(market: string, list = process.env.SPOT_ZONE_FILTER_MARKETS): market is SpotZoneMarket {
+  if (isOptionalZoneMarket(market)) return zoneOptedIn(market);
   if (!isSpotZoneMarket(market)) return false;
   return btcZoneFilterEnabled(market) || Boolean(list?.split(',').some(pair => pair.trim() === market));
 }
 
 export function spotZoneCorrectionStartEnabled(market: string, value = process.env.SPOT_ZONE_CORRECTION_START_ENABLED): boolean {
+  if (isOptionalZoneMarket(market)) return zoneOptedIn(market);
   return value === 'true' && spotZoneFilterEnabled(market);
 }
 
@@ -120,7 +123,7 @@ function readShippedZoneContext(market: SpotZoneMarket): VerifiedZoneContext | u
   const cached = shippedContexts.get(market);
   if (cached) return cached;
   const tail = readTrackingArchive(market, true);
-  if (!tail) return;
+  if (!tail && !isOptionalZoneMarket(market)) return;
   const green = readRetestHistory(market, 'green', tail)?.context;
   const purple = readRetestHistory(market, 'purple', tail)?.context;
   if (!green || !purple) return;

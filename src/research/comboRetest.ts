@@ -58,7 +58,7 @@ export function buildComboRetest(market: PurpleLineMarket, modes: readonly Autom
     const entered = new Map<string, AutomaticEntryMode>();
     const segment = simulateGreenRetest(rows, { ...archive, from: segmentFrom }, {
       ...sizing?.policy,
-      stopParameters: sizing ? undefined : stopParameters,
+      stopParameters: sizing ? sizing.policy.stopParameters : stopParameters,
       onSkip(signal, reason) {
         const signalAt = signal.time * 1000;
         if (signalAt >= through - 7 * 24 * HOUR) skippedSignals.set(signalAt, { signalAt, direction: signal.direction, reason });

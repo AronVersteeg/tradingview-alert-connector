@@ -15,6 +15,7 @@ import {
 } from '@dydxprotocol/v4-client-js';
 
 import { AlertObject, EntryExecutionOptions, TrailingStopOptions } from '../../types';
+import { assertTradableMarket, consumeManagedExit, isOptionalZoneMarket, optionalZones } from '../paperMarkets';
 import 'dotenv/config';
 import config from 'config';
 import crypto from 'crypto';
@@ -256,6 +257,7 @@ export type DydxV4AccountSnapshot = {
       initialMarginFraction: number;
       maintenanceMarginFraction: number;
       stepSize: number;
+      zoneTermsVerified?: boolean;
       status?: string;
     }
   >;
@@ -576,7 +578,7 @@ export class DydxV4Client extends AbstractDexClient {
 
     for (const market of requestedMarkets) {
       const marketInfo = await this.getMarketInfoBestEffort(market);
-      marketSnapshots[market] = this.toPublicMarketSnapshot(marketInfo);
+      marketSnapshots[market] = this.toPublicMarketSnapshot(marketInfo, market);
     }
 
     return {
@@ -596,6 +598,15 @@ export class DydxV4Client extends AbstractDexClient {
 
   async placeOrder(alert: AlertObject, execution?: EntryExecutionOptions): Promise<any> {
     const market = this.normalizeMarket((alert as any).market);
+    if (isOptionalZoneMarket(market)) {
+      const order = alert as any;
+      const protectiveExit = order.signal === 'FLAT' && order.desired_position === 'FLAT' &&
+        ['decentrader_flat_order_cleanup', 'decentrader_stop_breach_residual_flat'].includes(order.strategy) &&
+        consumeManagedExit(order);
+      assertTradableMarket(market, protectiveExit || execution?.requireFlat === true && typeof execution.beforeEntrySubmit === 'function' &&
+        order.strategy === 'open_liquidity_v2_' + market.split('-')[0].toLowerCase() + '_gap_daily_entry' &&
+        order.profile === 'NO_TP' && order.static_sl > 0 && order.take_profits?.length === 0 && !!order.gap_daily_entry);
+    } else assertTradableMarket(market, false);
 
     return this.withStatefulOrderQueue(() =>
       this.withMarketQueue(market, () => this.placeOrderForMarket(market, alert, execution))
@@ -604,6 +615,7 @@ export class DydxV4Client extends AbstractDexClient {
 
   async syncTakeProfits(alert: AlertObject): Promise<any> {
     const market = this.normalizeMarket((alert as any).market);
+    assertTradableMarket(market, false);
 
     return this.withStatefulOrderQueue(() =>
       this.withMarketQueue(market, () => this.syncTakeProfitsForMarket(market, alert))
@@ -612,6 +624,7 @@ export class DydxV4Client extends AbstractDexClient {
 
   async syncTrailingStop(alert: AlertObject, options?: TrailingStopOptions): Promise<any> {
     const market = this.normalizeMarket((alert as any).market);
+    assertTradableMarket(market, options?.requireVisibleReplacement === true);
 
     return this.withStatefulOrderQueue(() =>
       this.withMarketQueue(market, () => this.syncTrailingStopForMarket(market, alert, options?.requireVisibleReplacement === true))
@@ -5746,14 +5759,19 @@ export class DydxV4Client extends AbstractDexClient {
       .filter((position) => position.market && Math.abs(position.size) > 0);
   }
 
-  private toPublicMarketSnapshot(marketInfo: any): DydxV4AccountSnapshot['markets'][string] {
+  private toPublicMarketSnapshot(marketInfo: any, requestedMarket = marketInfo?.ticker): DydxV4AccountSnapshot['markets'][string] {
     const computedStep = this.getCorrectionOrderSizeCheck(
       this.normalizeMarket(marketInfo?.ticker ?? marketInfo?.market ?? marketInfo?.id),
       1,
       marketInfo
     ).stepSize;
 
+    // Refuse new sizing on unverified terms without blocking reads for existing protection.
+    const terms = isOptionalZoneMarket(requestedMarket) ? optionalZones[requestedMarket] : undefined;
     return {
+      ...(terms && { zoneTermsVerified: marketInfo?.ticker === requestedMarket &&
+        computedStep === terms.step && Number(marketInfo?.stepSize) === terms.step &&
+        Number(marketInfo?.tickSize) === terms.tick && Number(marketInfo?.initialMarginFraction) > 0 }),
       oraclePrice: this.getMarketInfoReferencePrice(marketInfo),
       initialMarginFraction:
         this.parsePositiveNumber(

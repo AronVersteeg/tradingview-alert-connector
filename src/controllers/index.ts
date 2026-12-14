@@ -1,3 +1,5 @@
+import { liveZonePairs, paperDashboard } from '../services/paperDashboard';
+import { isOptionalZoneMarket, optionalZoneInstrument } from '../services/paperMarkets';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
@@ -202,7 +204,8 @@ function configureDecentraderTradeExecutor() {
     syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
     syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
   });
-  for (const monitor of [openLiquidityV2ImxTradeMonitor, openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor]) {
+  for (const monitor of [openLiquidityV2ImxTradeMonitor, openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor,
+    ...Array.from(liveZonePairs.values(), pair => pair.monitor)]) {
     monitor.configureTradeExecutor({
       supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
       getClosedPositionResult: (market, direction, identity) => client.getClosedPositionResult(market, direction, identity),
@@ -391,6 +394,7 @@ initializeExchanges()
     openLiquidityV2ImxTradeMonitor.start(555_000);
     openLiquidityV2CrvTradeMonitor.start(630_000);
     openLiquidityV2ArbTradeMonitor.start(720_000);
+    for (const [market, pair] of liveZonePairs) pair.monitor.start(market === 'DOGE-USD' ? 20000 : 35000);
     binanceHourlyCloseFeed.start();
     [...manualTradeOverrideMonitors.values()].forEach((monitor, index) => monitor.start(30_000 + index * 5_000));
     shadowFractalMonitor.start(390_000);
@@ -403,6 +407,17 @@ initializeExchanges()
 // ================= ROUTER =================
 
 const router: Router = express.Router();
+router.use((req, res, next) => {
+  if ([req.query.market, req.body?.market, req.body?.symbol].some(optionalZoneInstrument)) {
+    const market = String(req.query.market || req.body?.market || req.body?.symbol).toUpperCase();
+    res.setHeader('X-Observe-Only', String(!isOptionalZoneMarket(market) || !liveZonePairs.has(market)));
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+        /^\/(?:decentrader\/(?:manual-override|trade-plan)|open-liquidity\/v2\/retest-executions)\/?$/i.test(req.path)) {
+      return res.status(403).send({ error: 'Manual orders and account access disabled for this market.' });
+    }
+  }
+  next();
+});
 router.use(btcSpotChartRouter);
 const btcGapRecovery = new BtcGapProjectionRecovery(() => openLiquidityV2BtcCollector.historyDirectory());
 router.use(createBtcGapProjectionHistoryRouter(() => decentraderGapMonitor.getGapProjectionHistory(), () => btcGapRecovery.read()));
@@ -816,6 +831,9 @@ router.delete('/decentrader/manual-override', async (req, res) => {
 });
 
 function openLiquidityV2CollectorForMarket(market: string) {
+  if (isOptionalZoneMarket(market) && liveZonePairs.has(market)) return liveZonePairs.get(market)!.collector;
+  const paper = paperDashboard(market);
+  if (paper) return paper;
   if (market === 'BTC-USD') return openLiquidityV2BtcCollector;
   if (market === 'ETH-USD') return openLiquidityV2EthCollector;
   if (market === 'INJ-USD') return openLiquidityV2InjCollector;
@@ -831,6 +849,7 @@ function openLiquidityV2CollectorForMarket(market: string) {
 }
 
 function openLiquidityV2MonitorForMarket(market: string) {
+  if (isOptionalZoneMarket(market)) return liveZonePairs.get(market)?.monitor;
   if (market === 'BTC-USD') return openLiquidityV2BtcIntrusionMonitor;
   if (market === 'ETH-USD') return openLiquidityV2EthTradeMonitor;
   if (market === 'INJ-USD') return openLiquidityV2InjTradeMonitor;
@@ -892,7 +911,7 @@ router.get('/open-liquidity/v2/status', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.send({
     ...collector.getStatus(),
-    execution: monitor?.getStatus(),
+    execution: paperDashboard(market)?.execution ?? monitor?.getStatus(),
     coinGlass: {
       enabled: coinGlass.enabled,
       symbol: coinGlass.symbol,
@@ -941,7 +960,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
 
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Access-Control-Allow-Origin', '*');
-    const execution = monitor?.snapshot();
+    const execution = paperDashboard(market)?.snapshot() ?? monitor?.snapshot();
     res.send({
       ...payload,
       ...(execution || {}),
@@ -1038,7 +1057,7 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
 
 for (const market of spotZoneMarkets) {
   const symbol = market.replace('-USD', 'USDT');
-  const status = () => openLiquidityV2MonitorForMarket(market)!.getZoneStatus();
+  const status = () => paperDashboard(market)?.getZoneStatus() ?? openLiquidityV2MonitorForMarket(market)!.getZoneStatus();
   router.get(`/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zone-status`, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.send(status());

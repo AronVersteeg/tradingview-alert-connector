@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { isOptionalZoneMarket, managedExit, optionalZones, zoneOptedIn } from './paperMarkets';
 import { ManagedPositionCoordinator } from './managedPositionCoordinator';
 import { BtcSpotCloseShadow, btcGreenObservation } from './btcSpotCloseShadow';
 import { EMAIL_NOTIFICATION_POLICY, informationalEmailsEnabled } from './emailNotificationPolicy';
@@ -132,7 +133,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;
@@ -535,17 +536,18 @@ export function capTakeProfitsForStatefulOrderCapacity(
 }
 
 function priceKey(price: number): string {
+  if (price > 0 && price < .0001) return price.toFixed(11).replace(/0+$/, '');
   return price.toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-function sideCounts(alert: GapAlert): string {
+export function sideCounts(alert: GapAlert): string {
   const parts: string[] = [];
   if (alert.left.length) parts.push(`${alert.left.length} left edge`);
   if (alert.right.length) parts.push(`${alert.right.length} right edge`);
   return parts.join(' + ') || `${alert.entrants.length} inside gap`;
 }
 
-function signatureForAlert(alert: GapAlert, market = MARKET): string {
+export function signatureForAlert(alert: GapAlert, market = MARKET): string {
   return `${market}|${alert.timestamp}|${alert.entrants
     .map((bar) => `${bar.key}:${bar.count}`)
     .sort()
@@ -1025,6 +1027,7 @@ export class OpenLiquidityV2EthTradeMonitor {
   }
 
   private enabled(): boolean {
+    if (isOptionalZoneMarket(this.config.market)) return zoneOptedIn(this.config.market);
     return boolEnv(this.config.enabledEnv, true);
   }
 
@@ -1034,6 +1037,7 @@ export class OpenLiquidityV2EthTradeMonitor {
 
   private autoTradeEnabled(): boolean {
     if (!this.config.tradeCapable) return false;
+    if (isOptionalZoneMarket(this.config.market)) return zoneOptedIn(this.config.market);
     if (this.config.market === 'BTC-USD') return this.gapDailyEnabled() && boolEnv('DECENTRADER_AUTO_TRADE_ENABLED', false);
     if (spotEntryModeExplicit(this.config.market) && spotEntryModeStatus(this.config.market)?.mode === 'off') return false;
     return boolEnv(
@@ -1054,7 +1058,8 @@ export class OpenLiquidityV2EthTradeMonitor {
   private scheduleClosedHourCheck(retryAt?: number): void {
     if (!this.closedHourChecksActive) return;
     const now = Date.now();
-    const closeCheckAt = Math.floor(now / HOUR_MS) * HOUR_MS + 5_000;
+    const closeCheckAt = Math.floor(now / HOUR_MS) * HOUR_MS +
+      (isOptionalZoneMarket(this.config.market) ? optionalZones[this.config.market].delayMs : 5_000);
     const nextAt = retryAt ?? (closeCheckAt > now ? closeCheckAt : closeCheckAt + HOUR_MS);
     this.closedHourTimer = setTimeout(async () => {
       this.closedHourTimer = undefined;
@@ -1108,6 +1113,7 @@ export class OpenLiquidityV2EthTradeMonitor {
   }
 
   start(initialDelayMs = 75_000): void {
+    if (isOptionalZoneMarket(this.config.market) && !this.autoTradeEnabled()) return;
     if (this.interval || this.initialTimer || this.managementInterval) return;
     this.gapDailyRecoveryActive = true;
     const continuityFile = `${stateFile(this.config)}.entry-lease.json`;
@@ -1134,12 +1140,15 @@ export class OpenLiquidityV2EthTradeMonitor {
         }
         this.check().catch((error) => console.error(`${this.config.asset} V2 intrusion monitor initial check failed:`, error));
         this.interval = setInterval(() => {
+          // During close processing the staggered hourly callback owns all entry retries.
+          if (isOptionalZoneMarket(this.config.market) && Date.now() % HOUR_MS < 5 * 60_000) return;
           this.check().catch((error) => console.error(`${this.config.asset} V2 intrusion monitor check failed:`, error));
         }, this.pollMinutes() * 60_000);
       }
     };
     // Active execution must not wait behind informational collectors' startup offsets.
-    this.initialTimer = setTimeout(begin, this.gapDailyEnabled() && this.autoTradeEnabled() ? 0 : initialDelayMs);
+    this.initialTimer = setTimeout(begin, isOptionalZoneMarket(this.config.market) ? initialDelayMs :
+      this.gapDailyEnabled() && this.autoTradeEnabled() ? 0 : initialDelayMs);
     console.log(`${this.config.asset} Public Perp V2 intrusion/trade monitor scheduled:`, {
       market: this.config.market,
       pollMinutes: this.pollMinutes(),
@@ -1417,6 +1426,9 @@ export class OpenLiquidityV2EthTradeMonitor {
       throw new Error(`${this.config.market} must be ACTIVE with current dYdX market information.`);
     }
     const price = finite(marketInfo.oraclePrice);
+    if (isOptionalZoneMarket(this.config.market) && (!('zoneTermsVerified' in marketInfo) || marketInfo.zoneTermsVerified !== true)) {
+      throw new Error('Unverified Zone market terms; cannot size new entry.');
+    }
     if (!(price > 0)) throw new Error(`No current ${this.config.market} oracle price for SL sizing.`);
     const rows = closedRows ?? dydxHourlyCandlesToFractalRows(await fetchDydxHourlyCandlesForMarket(this.config.market));
     if (rows.length < 5) throw new Error(`Not enough closed dYdX ${this.config.asset} 1H candles for the initial fractal stop.`);
@@ -1432,6 +1444,18 @@ export class OpenLiquidityV2EthTradeMonitor {
       throw new Error(fractalPlan.stop?.reason || `${this.config.asset} Purple requires a confirmed dYdX high/low fractal stop.`);
     }
     const activePlan = withPurpleDydxBodyOpenStop(fractalPlan, rows[rows.length - 1], signal, price, this.config.asset);
+    if (isOptionalZoneMarket(this.config.market)) {
+      const { step } = optionalZones[this.config.market];
+      const size = activePlan.sizing.size;
+      if (marketInfo.stepSize !== step || !Number.isSafeInteger(size / step) || size < step ||
+          !(marketInfo.initialMarginFraction > 0) || !(size * price * marketInfo.initialMarginFraction <= account.freeCollateral)) {
+        throw new Error('Zone sizing below minimum or outside current dYdX market limits.');
+      }
+      // The generic distance display uses a $1 denominator floor. Check actual sub-dollar ratios too.
+      if (!(Math.max(fractalPlan.stop.distance, Math.abs(price - activePlan.stop.price)) / price <= fractalPlan.stop.maxDistancePct)) {
+        throw new Error('Zone stop exceeds the configured maximum distance.');
+      }
+    }
     activePlan.initialStopPolicy.trailingGate = 'later-same-direction-intrusion';
     return { market: this.config.market, marketInfo, price, activePlan, fractalCandleSource: 'dydx-1h',
       timestamp: new Date(signal.time * 1000).toISOString().slice(0, 19).replace('T', ' ') };
@@ -1614,7 +1638,9 @@ export class OpenLiquidityV2EthTradeMonitor {
       entry.decision = { outcome: 'ARMED', at: entry.activatedAt, reason: 'Only candles closing after activation are eligible.' };
     }
     const close = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
-    const eligible = () => !arming && close > Date.parse(entry.activatedAt!) && Date.now() - close <= 300_000 && entry.handledCandle !== close;
+    const optional = isOptionalZoneMarket(this.config.market) ? optionalZones[this.config.market] : undefined;
+    const eligible = () => !arming && close > Date.parse(entry.activatedAt!) && Date.now() - close <= 300_000 && entry.handledCandle !== close &&
+      (!optional || Boolean(continuityActivation) && close > this.processStartedAt && Date.now() - close >= optional.delayMs);
     const market = this.config.market as PurpleLineMarket;
     const useZone = spotZoneFilterEnabled(market);
     if (!eligible() && (!useZone || this.zoneSwitch && this.zoneSwitch.status(close).phase !== 'unknown')) return;
@@ -1829,6 +1855,10 @@ export class OpenLiquidityV2EthTradeMonitor {
     const label = spotSetupLabel(setup);
     if (!this.gapDailyEnabled() || !this.enabled() || !this.autoTradeEnabled()) return skip(`${this.config.asset} entry model, monitor or pair auto-trading is disabled.`);
     if (!setupMatches() || purple && this.executor?.supportsEntrySubmissionCheckpoint !== true) return skip(`Signal setup or protected execution checkpoint does not match the ${this.config.asset} entry mode.`);
+    // dYdX defaults to trailing disabled. Require the exact client setting before opting into new markets.
+    if (isOptionalZoneMarket(this.config.market) && String(process.env.DYDX_V4_FRACTAL_TRAIL_ENABLED).toLowerCase() !== 'true') {
+      return skip('Zone entry requires confirmed dYdX trailing support.');
+    }
     if (!this.executor?.syncTrailingStop || !boolEnv('DECENTRADER_DYNAMIC_SL_ENABLED', true) ||
       !boolEnv('DECENTRADER_DYNAMIC_SL_LIVE_UPDATES_ENABLED', !purple) || !boolEnv('DYDX_V4_FRACTAL_TRAIL_ENABLED', true)) {
       return skip('The initial SL and live fractal trailing executor must be enabled.');
@@ -2659,7 +2689,7 @@ export class OpenLiquidityV2EthTradeMonitor {
     const account = await executor.getAccountSnapshot([this.config.market]);
     const position = existingPosition(account, this.config.market);
     if (!position) {
-      await executor.placeOrder(buildDecentraderFlatCleanupAlert(this.config.market, managed));
+      await executor.placeOrder(managedExit(buildDecentraderFlatCleanupAlert(this.config.market, managed)));
       delete state.managedPosition;
       result.managedOrderSync = { outcome: 'FLAT_CLEANED_UP', market: this.config.market };
       return;
@@ -2764,7 +2794,7 @@ export class OpenLiquidityV2EthTradeMonitor {
       ? currentPrice <= finite(managed.currentStop)
       : currentPrice >= finite(managed.currentStop);
     if (breached) {
-      await executor.placeOrder(buildDecentraderStopBreachFlatAlert(this.config.market, currentPrice, position, managed.currentStop));
+      await executor.placeOrder(managedExit(buildDecentraderStopBreachFlatAlert(this.config.market, currentPrice, position, managed.currentStop)));
       const after = await executor.getAccountSnapshot([this.config.market]);
       if (!existingPosition(after, this.config.market)) delete state.managedPosition;
       result.dynamicSlSync = { outcome: 'FLATTENED_AFTER_STOP_BREACH', currentPrice, stop: managed.currentStop, remainingPosition: existingPosition(after, this.config.market) || null };

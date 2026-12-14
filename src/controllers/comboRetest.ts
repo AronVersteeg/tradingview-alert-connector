@@ -1,3 +1,4 @@
+import { isOptionalZoneMarket } from '../services/paperMarkets';
 import { Router } from 'express';
 import { buildComboRetest, parseComboRetestModes } from '../research/comboRetest';
 import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
@@ -34,7 +35,8 @@ export function createComboRetestRouter(readTracking: (market: PurpleLineMarket,
     const source = zone ? readZoneRetestTracking(market, zone) : await readTracking(market, req.query.window === 'archive');
     const key = `${zoneRequest}|${market}|${modes.join(',')}|${sizing?.cacheKey ?? 'model'}|${JSON.stringify(source.tracking)}`;
     if (cached?.key !== key) cached = { key, result: buildComboRetest(market, modes, sizing, source, zone) };
-    const { summary, trades, candles } = cached.result;
+    const { summary: raw, trades, candles } = cached.result;
+    const summary = isOptionalZoneMarket(market) ? { ...raw, simulated: true } : raw;
     if (!id) return res.send({ ...summary, trades: trades.map(
       ({ id, entryMode, entryPhase, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
         ({ id, entryMode, entryPhase, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs })) });

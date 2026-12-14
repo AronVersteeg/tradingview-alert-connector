@@ -1,3 +1,4 @@
+import { isOptionalZoneMarket } from './paperMarkets';
 import fs from 'fs';
 import path from 'path';
 import { PurpleLineMarket, PURPLE_LINE_SETUPS } from './purpleLineSetup';
@@ -42,7 +43,7 @@ export class PurpleLineContinuity {
           if (fs.statSync(this.file).size <= 4096) previous = JSON.parse(fs.readFileSync(this.file, 'utf8'));
         } catch { /* Missing/invalid continuity never grants retrospective eligibility. */ }
         const seen = Date.parse(previous?.observedAt || ''), activated = Date.parse(previous?.activatedAt || '');
-        const resume = previous?.version === 1 && previous.market === this.market && previous.modelVersion === config.modelVersion &&
+        const resume = !isOptionalZoneMarket(this.market) && previous?.version === 1 && previous.market === this.market && previous.modelVersion === config.modelVersion &&
           previous.entrySetup === this.entrySetup &&
           previous.active === true && Number.isFinite(activated) && activated <= seen && seen <= now && now - seen <= MAX_GAP_MS;
         this.activatedAt = resume ? previous!.activatedAt : new Date(now).toISOString();

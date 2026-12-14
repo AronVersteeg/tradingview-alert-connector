@@ -12,7 +12,7 @@ export type FuturesDeltaCandle = {
 export type FuturesDeltaRead = { hour: number; status: 'ok'; candle: FuturesDeltaCandle } |
   { hour: number; status: 'pending' | 'unavailable'; retryAt: string; error?: string };
 
-type FuturesDeltaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT';
+type FuturesDeltaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
 
 function historyFile(symbol: FuturesDeltaSymbol): string {
   const dom = String(process.env.DECENTRALIZED_DOM_HISTORY_DIR || '').trim();
@@ -58,7 +58,7 @@ export class IntrusionFuturesDeltaFeed {
   private persistenceDisabled = false;
   private readonly file: () => string;
   constructor(readonly symbol: FuturesDeltaSymbol, file?: () => string) {
-    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT'].includes(symbol)) throw new Error('Unsupported Futures delta symbol.');
+    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol)) throw new Error('Unsupported Futures delta symbol.');
     this.file = file || (() => historyFile(symbol));
   }
 
@@ -105,7 +105,8 @@ export class IntrusionFuturesDeltaFeed {
     const run = (async (): Promise<FuturesDeltaRead> => {
       try {
         const response = await binanceGet<unknown[]>(URL, { timeout: 8000,
-          params: { symbol: this.symbol, interval: '5m', startTime: (hour + 3300) * 1000, endTime: (hour + HOUR) * 1000 - 1, limit: 1 } });
+          params: { symbol: this.symbol === 'PEPEUSDT' ? '1000PEPEUSDT' : this.symbol, interval: '5m',
+            startTime: (hour + 3300) * 1000, endTime: (hour + HOUR) * 1000 - 1, limit: 1 } });
         if (!Array.isArray(response.data) || response.data.length !== 1) throw new Error('Closed Futures candle not available yet.');
         const candle = parseFuturesDeltaCandle(response.data[0], hour);
         this.records.set(hour, candle); this.failures.delete(hour);
@@ -145,3 +146,5 @@ export const wldIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('WLDUS
 export const imxIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('IMXUSDT');
 export const crvIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('CRVUSDT');
 export const arbIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('ARBUSDT');
+export const dogeIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('DOGEUSDT');
+export const pepeIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('PEPEUSDT');
