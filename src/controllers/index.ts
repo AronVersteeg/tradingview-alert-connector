@@ -20,7 +20,7 @@ import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } f
 import { resolveSpotZoneContext } from '../research/spotZoneContext';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
-import { btcZoneFilterLight } from '../services/btcZoneEntryFilter';
+import { spotZoneFilterLight, spotZoneMarkets, type SpotZoneMarket } from '../services/btcZoneEntryFilter';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
   coinGlassEthWhaleCollector,
@@ -997,11 +997,9 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
   }, archivedOnly);
 
 // Chart shading uses Spot alone. dYdX candles/funding remain required by Retest, never by this visualization.
-const spotZoneMarkets = ['BTC-USD', 'ETH-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD'] as const;
-type SpotZoneMarket = typeof spotZoneMarkets[number];
 type SpotZoneResult = { symbol: string; venue: 'Binance Spot'; from: number; through: number;
   purples: { closedAt: number; direction: string; close: number }[];
-  filter?: Awaited<ReturnType<typeof btcZoneFilterLight>> };
+  filter?: Awaited<ReturnType<typeof spotZoneFilterLight>> };
 const spotZoneCache = new Map<SpotZoneMarket, { until: number; result: SpotZoneResult }>();
 const spotZonePending = new Map<SpotZoneMarket, Promise<SpotZoneResult>>();
 function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<SpotZoneResult> {
@@ -1031,7 +1029,7 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
     } catch { /* Leave unknown chart hours unshaded. */ }
     const { from, through, signals } = resolveSpotZoneContext(archive, recent, now);
     const close = expectedClosedThrough(now);
-    const filter = market === 'BTC-USD' ? await btcZoneFilterLight(close, recent?.through === close ? payload : undefined) : undefined;
+    const filter = await spotZoneFilterLight(market, close, recent?.through === close ? payload : undefined);
     const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through, filter,
       purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
     const ready = through === close && (!filter?.enabled || filter.phase !== 'unknown');

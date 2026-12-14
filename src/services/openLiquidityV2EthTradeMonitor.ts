@@ -5,7 +5,7 @@ import { BtcSpotCloseShadow, btcGreenObservation } from './btcSpotCloseShadow';
 import { EMAIL_NOTIFICATION_POLICY, informationalEmailsEnabled } from './emailNotificationPolicy';
 import { ManualStopCandlePendingError, withManualDydxBodyQuarterPlan } from './dydxSignalBodyStop';
 import { btcCompanionEntryBlockReason } from './btcEntryMode';
-import { btcZoneAllowsNonPurple, btcZoneFilterEnabled } from './btcZoneEntryFilter';
+import { spotZoneAllowsNonPurple, spotZoneFilterEnabled } from './btcZoneEntryFilter';
 import { spotEntryModeExplicit, spotEntryModeStatus, spotManualEntryEnabled } from './spotEntryMode';
 import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
@@ -1638,8 +1638,8 @@ export class OpenLiquidityV2EthTradeMonitor {
               reason: !usesPurple && hadGreenCandidate ? 'No earlier matching Purple direction was verified.' : undefined };
             continue;
           }
-          if (!usesPurple && btcZoneFilterEnabled(market) && !await btcZoneAllowsNonPurple(close, payload)) {
-            rejection = { outcome: 'BTC_ZONE_CORRECTION', reason: 'BTC correction: entry requires a Purple signal candle.', setup };
+          if (!usesPurple && spotZoneFilterEnabled(market) && !await spotZoneAllowsNonPurple(market, close, payload)) {
+            rejection = { outcome: 'SPOT_ZONE_CORRECTION', reason: market + ' correction: entry requires a Purple signal candle.', setup };
             continue;
           }
           const plus = setup === 'atr-purple-plus-line';

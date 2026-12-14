@@ -167,10 +167,10 @@
     const currentHour = Math.floor(now / 3600000) * 3600000;
     const bot = zoneSource?.filter;
     const botKnown = typeof bot?.enabled === 'boolean';
-    const mode = asset === 'btc' && !botKnown ? 'Filterstatus onbekend'
+    const mode = !botKnown ? 'Filterstatus onbekend'
       : bot?.enabled ? 'Filter actief' : 'Alleen weergave';
     const phase = bot?.enabled ? (bot.through === currentHour && now - zoneVerifiedAt <= 75_000 ? bot.phase : undefined)
-      : asset !== 'btc' || botKnown ? (!zoneModel?.stale && zoneModel?.through * 1000 === currentHour ? zoneModel.phase : undefined)
+      : botKnown ? (!zoneModel?.stale && zoneModel?.through * 1000 === currentHour ? zoneModel.phase : undefined)
       : undefined;
     const state = phase === 'impulse' || phase === 'correction' ? phase : 'unknown';
     zoneLight.dataset.phase = state;
@@ -217,8 +217,8 @@
     renderZoneLight(now);
     const currentHour = Math.floor(now / 3600000) * 3600000;
     if (!zonesToggle || !active || destroyed || !initialData || zoneController ||
-        (zoneSource?.through >= currentHour && !(asset === 'btc' && (!zoneSource.filter ||
-          (zoneSource.filter.enabled && now - zoneVerifiedAt >= 30_000)))) || now < zoneRetryAt) return;
+        (zoneSource?.through >= currentHour && !(!zoneSource.filter ||
+          (zoneSource.filter.enabled && now - zoneVerifiedAt >= 30_000))) || now < zoneRetryAt) return;
     const controller = zoneController = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     zoneRetryAt = Date.now() + 30000;
