@@ -1,4 +1,5 @@
-import { readRecentContinuation } from '../research/greenContinuation';
+import { archivedContinuation, canBridgeContinuation, readRecentContinuation } from '../research/greenContinuation';
+import type { RetestContext } from '../research/greenRetest';
 import { binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed,
   arbSpotChartFeed, type SpotChartCandle, type SpotChartPage } from './binanceSpotChart';
 import { latestExpectedFractalClose, type DailyFractalHistorySnapshot } from './binanceDailyFractalHistory';
@@ -64,27 +65,58 @@ export function classifyBtcEntryZone(close: number, anchor: Anchor, daily: Daily
   return classifySpotEntryZone('BTC-USD', close, anchor, daily, candles);
 }
 
+type VerifiedZoneContext = { green: RetestContext; purple: RetestContext };
+
+// Only the shipped, same-model archive can supply a prior anchor; never
+// carry a prior phase forward. Both causal signal sets must agree across an
+// overlap with warm-up removed, and the matched latest close is still required.
+export function archivedSpotZoneAnchor(market: SpotZoneMarket, close: number,
+  archive: VerifiedZoneContext | undefined, recent: VerifiedZoneContext): Anchor | undefined {
+  if (!archive || archive.green.market !== market || archive.purple.market !== market ||
+      recent.green.market !== market || recent.purple.market !== market ||
+      archive.green.from !== archive.purple.from || archive.green.through !== archive.purple.through ||
+      recent.green.from !== recent.purple.from || recent.green.through !== close || recent.purple.through !== close ||
+      ![close, archive.green.from, archive.green.through, recent.green.from].every(n => Number.isSafeInteger(n) && n % HOUR === 0) ||
+      !canBridgeContinuation(archive.green, recent.green) || !canBridgeContinuation(archive.purple, recent.purple)) return;
+  const first = recent.green.from + 2 * HOUR;
+  const exact = (c: RetestContext, purple: boolean) => c.signals
+    .filter(x => x.closedAt * 1000 >= first && x.closedAt * 1000 <= archive.green.through)
+    .map(x => [x.closedAt, x.direction, x.close, x.edge, purple ? x.dailyLevels ?? [] : []]);
+  if (JSON.stringify(exact(archive.green, false)) !== JSON.stringify(exact(recent.green, false)) ||
+      JSON.stringify(exact(archive.purple, true)) !== JSON.stringify(exact(recent.purple, true))) return;
+  return [...archive.purple.signals].reverse().find(x => Number.isSafeInteger(x.closedAt) &&
+    x.closedAt * 1000 <= archive.purple.through && x.closedAt * 1000 > archive.purple.from && Number.isFinite(x.close));
+}
+
 export async function readSpotEntryZone(market: SpotZoneMarket, close: number, payload: any): Promise<'impulse' | 'correction'> {
   const feed = feeds[market];
   const matches = (page: SpotChartPage) => page.symbol === feed.symbol && page.venue === 'Binance Spot' && page.interval === '1h';
-  const { purple } = await readRecentContinuation(market, payload, Date.now());
+  const recent = await readRecentContinuation(market, payload, Date.now());
+  const { purple } = recent;
   if (purple.market !== market || purple.through !== close) throw new Error('Spot zone filter is awaiting the matching closed Spot hour.');
   if (purple.signals.some(signal => signal.closedAt * 1000 === close)) return 'impulse';
-  const anchor = [...purple.signals].reverse().find(signal => signal.closedAt * 1000 < close);
-  // No causal anchor in the verified recent window: do not infer an impulse.
+  const recentAnchor = [...purple.signals].reverse().find(signal => signal.closedAt * 1000 < close);
+  const anchor = recentAnchor ?? archivedSpotZoneAnchor(market, close, archivedContinuation(market), recent);
   if (!anchor) throw new Error('Spot zone filter cannot verify a prior Purple anchor.');
+  const needed = Math.floor((anchor.closedAt * 1000 - HOUR) / DAY) * DAY;
+  if (!recentAnchor && (close - needed) / HOUR > 1999)
+    throw new Error('Spot zone filter cannot cover the archived Purple anchor with bounded Spot history.');
   const [page, daily] = await Promise.all([feed.page(), readSpotDailyFractals(market, close)]);
   if (!matches(page) ||
       !page.candles.some(c => c.closed && c.time * 1000 === close - HOUR)) {
-    throw new Error('Spot zone filter is awaiting closed BTC Spot candles.');
+    throw new Error('Spot zone filter is awaiting closed '+market+' Spot candles.');
   }
-  const needed = Math.floor((anchor.closedAt * 1000 - HOUR) / DAY) * DAY;
   const oldest = page.candles[0].time * 1000;
   let candles = page.candles;
   if (oldest > needed) {
     const previous = await feed.page(oldest);
     if (!matches(previous)) throw new Error('Spot zone filter received an unexpected symbol or venue.');
     candles = [...previous.candles, ...candles];
+  }
+  if (!recentAnchor) {
+    const covered = new Set(candles.filter(c => c.closed).map(c => c.time * 1000));
+    for (let at = needed; at < close; at += HOUR) if (!covered.has(at))
+      throw new Error('Spot zone filter cannot verify continuous closed Spot hours after archived Purple.');
   }
   return classifySpotEntryZone(market, close, anchor, daily, candles);
 }
