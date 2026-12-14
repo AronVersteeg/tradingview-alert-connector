@@ -15,8 +15,11 @@ import {
 } from '../services/decentraderGapMonitor';
 import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
-import { greenContinuationMarkers } from '../research/greenContinuation';
+import { greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
 import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } from '../research/retestTracking';
+import { resolveSpotZoneContext } from '../research/spotZoneContext';
+import { readRetestHistory } from '../research/greenRetestHistory';
+import { readTrackingArchive } from '../research/retestTrackingArchive';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
 import {
   coinGlassEthWhaleCollector,
@@ -992,23 +995,54 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
     if (collector?.getStatus().liveReplayReady) return collector.getPayload();
   }, archivedOnly);
 
-// Zones follow every verified Spot Purple, including signals hidden by an open retest trade.
+// Chart shading uses Spot alone. dYdX candles/funding remain required by Retest, never by this visualization.
 const spotZoneMarkets = ['BTC-USD', 'ETH-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD'] as const;
+type SpotZoneMarket = typeof spotZoneMarkets[number];
+type SpotZoneResult = { symbol: string; venue: 'Binance Spot'; from: number; through: number;
+  purples: { closedAt: number; direction: string; close: number }[] };
+const spotZoneCache = new Map<SpotZoneMarket, { until: number; result: SpotZoneResult }>();
+const spotZonePending = new Map<SpotZoneMarket, Promise<SpotZoneResult>>();
+function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<SpotZoneResult> {
+  const now = Date.now(), cached = spotZoneCache.get(market);
+  if (cached && now < cached.until) return Promise.resolve(cached.result);
+  const pending = spotZonePending.get(market);
+  if (pending) return pending;
+  if (spotZonePending.size >= 2) {
+    if (cached) return Promise.resolve(cached.result);
+    return Promise.reject(new Error('Spot zone source busy.'));
+  }
+  const task = Promise.resolve().then(async () => {
+    const tail = readTrackingArchive(market);
+    const archive = (tail && readRetestHistory(market, 'purple', tail) || readRetestHistory(market, 'purple'))?.context;
+    if (!archive || archive.market !== market) throw new Error('Verified Spot zone archive unavailable.');
+    let recent: typeof archive | undefined;
+    try {
+      const collector = openLiquidityV2CollectorForMarket(market);
+      // Do not bootstrap cold collectors from a UI request. Persisted observations are sufficient if the same Spot checks pass.
+      if (collector?.getStatus().observations) {
+        const payload = await collector.getPayload();
+        if (payload?.frames?.at(-1)?.startedAtMs + 3_600_000 > archive.through) {
+          recent = (await readRecentContinuation(market, payload, now)).purple;
+        }
+      }
+    } catch { /* Leave unknown chart hours unshaded. */ }
+    const { from, through, signals } = resolveSpotZoneContext(archive, recent, now);
+    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through,
+      purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
+    const close = expectedClosedThrough(now);
+    spotZoneCache.set(market, { until: through === close ? close + 3_600_000 : Date.now() + 30_000, result });
+    return result;
+  }).finally(() => spotZonePending.delete(market));
+  spotZonePending.set(market, task);
+  return task;
+}
+
 for (const market of spotZoneMarkets) {
   const symbol = market.replace('-USD', 'USDT');
-  const route = `/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zones`;
-  router.get(route, async (_req, res) => {
+  router.get(`/open-liquidity/v2/${market.slice(0, -4).toLowerCase()}-spot-zones`, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    try {
-      const { series } = await dashboardTracking(market);
-      const context = series.purple.context;
-      if (context.market !== market) throw new Error('Unexpected Spot zone market.');
-      const { from, through, signals } = context;
-      return res.send({ symbol, venue: 'Binance Spot', from, through,
-        purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) });
-    } catch {
-      return res.status(503).send({ error: `${symbol} zone signals temporarily unavailable.` });
-    }
+    try { return res.send(await getSpotZoneResult(market, symbol)); }
+    catch { return res.status(503).send({ error: `${symbol} zone signals temporarily unavailable.` }); }
   });
 }
 
