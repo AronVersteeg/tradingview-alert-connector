@@ -1,6 +1,6 @@
-import { btcZoneAllowsNonPurple, btcZoneFilterLight, spotZoneAllowsNonPurple, spotZoneFilterLight, spotZoneFilterEnabled } from '../src/services/btcZoneEntryFilter';
+import { btcZoneAllowsNonPurple, btcZoneFilterLight, readSpotEntryZone, spotZoneAllowsNonPurple, spotZoneFilterLight, spotZoneFilterEnabled } from '../src/services/btcZoneEntryFilter';
 import { readRecentContinuation } from '../src/research/greenContinuation';
-jest.mock('../src/research/greenContinuation', () => ({ readRecentContinuation: jest.fn() }));
+jest.mock('../src/research/greenContinuation', () => ({ readRecentContinuation: jest.fn(), archivedContinuation: jest.fn() }));
 
 const close = Date.UTC(2026, 11, 14, 11);
 const raw = {};
@@ -51,4 +51,10 @@ test('ZEC checks a Purple from ZEC, and the light uses the identical live rule',
   reads.mockResolvedValue({ purple: { market: 'BTC-USD', through: close, signals: [{ closedAt: close / 1000 }] } } as any);
   await expect(spotZoneFilterLight('ZEC-USD', close, raw)).resolves.toEqual({ enabled: true, through: close, phase: 'unknown' });
   await expect(spotZoneAllowsNonPurple('ZEC-USD', close, raw)).rejects.toThrow('matching closed Spot hour');
+});
+
+test('current Purple is not itself proof the entry candle was already in impulse', async () => {
+  reads.mockResolvedValue({ purple: { market: 'BTC-USD', through: close, signals: [{ closedAt: close / 1000 }] } } as any);
+  await expect(readSpotEntryZone('BTC-USD', close, raw, false)).rejects.toThrow('prior Purple anchor');
+  await expect(readSpotEntryZone('BTC-USD', close, raw)).resolves.toBe('impulse');
 });

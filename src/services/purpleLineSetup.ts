@@ -29,6 +29,15 @@ const AUTOMATIC_SETUPS = { green: 'green-line', atr: 'atr-line', purple: 'purple
   'atr-purple': 'atr-purple-line', 'atr-purple-plus': 'atr-purple-plus-line' } as const;
 export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS];
 
+// ATR-qualified Purple gets its specific label; ordinary Purple is the fallback.
+const CORRECTION_START_SETUPS = ['atr-purple-line', 'purple-green-trail'] as const;
+export function isCorrectionStartSetup(setup: SpotEntrySetup): boolean {
+  return CORRECTION_START_SETUPS.some(candidate => candidate === setup);
+}
+export function selectSpotEntrySetups(configured: SpotEntrySetup[], phase?: 'impulse' | 'correction'): SpotEntrySetup[] {
+  return configured.length && phase === 'correction' ? [...CORRECTION_START_SETUPS] : configured;
+}
+
 export function spotEntrySetups(market: string): SpotEntrySetup[] {
   return (spotEntryModeStatus(market)?.modes || []).map(mode => AUTOMATIC_SETUPS[mode]);
 }

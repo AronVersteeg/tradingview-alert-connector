@@ -5,13 +5,13 @@ import { BtcSpotCloseShadow, btcGreenObservation } from './btcSpotCloseShadow';
 import { EMAIL_NOTIFICATION_POLICY, informationalEmailsEnabled } from './emailNotificationPolicy';
 import { ManualStopCandlePendingError, withManualDydxBodyQuarterPlan } from './dydxSignalBodyStop';
 import { btcCompanionEntryBlockReason } from './btcEntryMode';
-import { spotZoneAllowsNonPurple, spotZoneFilterEnabled } from './btcZoneEntryFilter';
+import { readSpotEntryZone, spotZoneAllowsNonPurple, spotZoneCorrectionStartEnabled, spotZoneFilterEnabled } from './btcZoneEntryFilter';
 import { spotEntryModeExplicit, spotEntryModeStatus, spotManualEntryEnabled } from './spotEntryMode';
 import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
 import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, readPurpleGapBreakSignal, readGreenLineSignal } from './greenLineEntry';
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
-import { PurpleLineMarket, automaticSpotEntryEnabled, purpleLineSetupForMarket, spotEntrySetups,
+import { PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
 import { atrPurpleParentLostBy, atrPurpleParentMatches, dydxPositionIdentity, noteUnverifiedAtrPurpleCandidate,
   priorUnverifiedAtrPurpleCandidate, type AtrPurpleParent } from './atrPurplePlusLive';
@@ -1199,6 +1199,9 @@ export class OpenLiquidityV2EthTradeMonitor {
       emailNotificationPolicy: EMAIL_NOTIFICATION_POLICY,
       gapDailyEntry: purpleLineSetupForMarket(this.config.market) ? {
         setup, setups, enabled: this.gapDailyEnabled(), env: spotEntryModeStatus(this.config.market)!.env,
+        ...(spotZoneCorrectionStartEnabled(this.config.market) && { zoneEntryPolicy: {
+          correctionStart: selectSpotEntrySetups(setups, 'correction'), impulse: setups, unverified: 'wait', priorityAtBoundary: 'correction'
+        } }),
         source: `Binance Spot ${this.config.symbol} 1H`, rule: setups.length > 1
           ? 'First matching configured mode wins; at most one entry per candle.' + (setups.includes('atr-purple-plus-line')
             ? ' ATR Purple+ requires a confirmed loss of the latest ATR Purple position.' : '')
@@ -1611,6 +1614,10 @@ export class OpenLiquidityV2EthTradeMonitor {
         return;
       }
       const market = this.config.market as PurpleLineMarket;
+      // Use the phase before a possible Purple on this candle starts the next impulse.
+      const splitByZone = spotZoneFilterEnabled(market) && spotZoneCorrectionStartEnabled(market);
+      const decisionZone = splitByZone ? await readSpotEntryZone(market, close, payload, false) : undefined;
+      const selectedSetups = selectSpotEntrySetups(setups, decisionZone);
       let hadGreenCandidate = false;
       let green: ReturnType<typeof readGreenLineSignal> | undefined;
       let purple: ReturnType<typeof readPurpleGapBreakSignal> | undefined;
@@ -1625,7 +1632,7 @@ export class OpenLiquidityV2EthTradeMonitor {
       let closedRows: ReturnType<typeof dydxHourlyCandlesToFractalRows> | undefined;
       let retryError: unknown;
       let rejection: { outcome: string; reason?: string; atr?: ReturnType<typeof atrEntryReading>; setup?: string } | undefined;
-      for (const setup of setups) {
+      for (const setup of selectedSetups) {
         try {
           const usesPurple = spotSetupUsesPurple(setup);
           const candidate = usesPurple ? await (purple ||= readPurpleGapBreakSignal(market, payload, intrusions))
@@ -1638,7 +1645,7 @@ export class OpenLiquidityV2EthTradeMonitor {
               reason: !usesPurple && hadGreenCandidate ? 'No earlier matching Purple direction was verified.' : undefined };
             continue;
           }
-          if (!usesPurple && spotZoneFilterEnabled(market) && !await spotZoneAllowsNonPurple(market, close, payload)) {
+          if (!splitByZone && !usesPurple && spotZoneFilterEnabled(market) && !await spotZoneAllowsNonPurple(market, close, payload)) {
             rejection = { outcome: 'SPOT_ZONE_CORRECTION', reason: market + ' correction: entry requires a Purple signal candle.', setup };
             continue;
           }
@@ -1697,6 +1704,8 @@ export class OpenLiquidityV2EthTradeMonitor {
           }
           break;
         } catch (error) {
+          // Do not downgrade a correction-start label while the ATR candle is unverified.
+          if (decisionZone === 'correction') throw error;
           retryError ??= error;
         }
       }
@@ -1712,7 +1721,7 @@ export class OpenLiquidityV2EthTradeMonitor {
         reason: `${'setup' in signal ? spotSetupLabel(signal.setup) : label} signal detected; execution is not yet confirmed.` };
       this.capturePurpleTriggerEmail(state, signal, result);
       const accepted = signal;
-      await this.coordinator.exclusive(() => this.executeGapDailyEntry(state, accepted, result, closedRows));
+      await this.coordinator.exclusive(() => this.executeGapDailyEntry(state, accepted, result, closedRows, decisionZone));
     } catch (error) {
       result.gapDailyEntryPending = true;
       entry.decision = { outcome: 'ERROR', at: nowNlIso(), reason: error instanceof Error ? error.message : String(error) };
@@ -1776,12 +1785,16 @@ export class OpenLiquidityV2EthTradeMonitor {
   }
 
   private async executeGapDailyEntry(state: EthMonitorState, signal: SpotEntrySignal, result: any,
-    closedRows?: ReturnType<typeof dydxHourlyCandlesToFractalRows>): Promise<void> {
+    closedRows?: ReturnType<typeof dydxHourlyCandlesToFractalRows>, decisionZone?: 'impulse' | 'correction'): Promise<void> {
     const entry = state.gapDailyEntry!;
     const skip = (reason: string) => { entry.decision = { outcome: 'SKIPPED', at: nowNlIso(), reason, signal }; };
     const purple = isBtcPurpleTrailSignal(signal);
     const setup = 'setup' in signal ? signal.setup : 'green-line';
     const setupMatches = () => {
+      if (spotZoneCorrectionStartEnabled(this.config.market)) {
+        if (decisionZone === 'correction') return isCorrectionStartSetup(setup);
+        if (decisionZone !== 'impulse') return false;
+      }
       if (!spotEntrySetups(this.config.market).includes(setup)) return false;
       if (setup !== 'atr-purple-plus-line') return true;
       const close = signal.closedAt * 1000, parent = entry.atrPurpleParent;

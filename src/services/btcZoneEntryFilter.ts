@@ -1,5 +1,7 @@
 import { archivedContinuation, canBridgeContinuation, readRecentContinuation } from '../research/greenContinuation';
 import type { RetestContext } from '../research/greenRetest';
+import { readRetestHistory } from '../research/greenRetestHistory';
+import { readTrackingArchive } from '../research/retestTrackingArchive';
 import { binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed,
   arbSpotChartFeed, type SpotChartCandle, type SpotChartPage } from './binanceSpotChart';
 import { latestExpectedFractalClose, type DailyFractalHistorySnapshot } from './binanceDailyFractalHistory';
@@ -23,6 +25,10 @@ export function btcZoneFilterEnabled(market: string, value = process.env.BTC_ZON
 export function spotZoneFilterEnabled(market: string, list = process.env.SPOT_ZONE_FILTER_MARKETS): market is SpotZoneMarket {
   if (!isSpotZoneMarket(market)) return false;
   return btcZoneFilterEnabled(market) || Boolean(list?.split(',').some(pair => pair.trim() === market));
+}
+
+export function spotZoneCorrectionStartEnabled(market: string, value = process.env.SPOT_ZONE_CORRECTION_START_ENABLED): boolean {
+  return value === 'true' && spotZoneFilterEnabled(market);
 }
 
 // Match the historical overlay: the actual hourly extreme, not the timestamp
@@ -72,7 +78,7 @@ type VerifiedZoneContext = { green: RetestContext; purple: RetestContext };
 // overlap with warm-up removed, and the matched latest close is still required.
 export function archivedSpotZoneAnchor(market: SpotZoneMarket, close: number,
   archive: VerifiedZoneContext | undefined, recent: VerifiedZoneContext): Anchor | undefined {
-  if (!archive || archive.green.market !== market || archive.purple.market !== market ||
+  if (!archive || !recent.green || archive.green.market !== market || archive.purple.market !== market ||
       recent.green.market !== market || recent.purple.market !== market ||
       archive.green.from !== archive.purple.from || archive.green.through !== archive.purple.through ||
       recent.green.from !== recent.purple.from || recent.green.through !== close || recent.purple.through !== close ||
@@ -88,15 +94,31 @@ export function archivedSpotZoneAnchor(market: SpotZoneMarket, close: number,
     x.closedAt * 1000 <= archive.purple.through && x.closedAt * 1000 > archive.purple.from && Number.isFinite(x.close));
 }
 
-export async function readSpotEntryZone(market: SpotZoneMarket, close: number, payload: any): Promise<'impulse' | 'correction'> {
+const shippedContexts = new Map<SpotZoneMarket, VerifiedZoneContext>();
+function readShippedZoneContext(market: SpotZoneMarket): VerifiedZoneContext | undefined {
+  const cached = shippedContexts.get(market);
+  if (cached) return cached;
+  const tail = readTrackingArchive(market, true);
+  if (!tail) return;
+  const green = readRetestHistory(market, 'green', tail)?.context;
+  const purple = readRetestHistory(market, 'purple', tail)?.context;
+  if (!green || !purple) return;
+  const context = { green, purple };
+  shippedContexts.set(market, context);
+  return context;
+}
+
+export async function readSpotEntryZone(market: SpotZoneMarket, close: number, payload: any,
+  includeCurrentPurple = true): Promise<'impulse' | 'correction'> {
   const feed = feeds[market];
   const matches = (page: SpotChartPage) => page.symbol === feed.symbol && page.venue === 'Binance Spot' && page.interval === '1h';
   const recent = await readRecentContinuation(market, payload, Date.now());
   const { purple } = recent;
   if (purple.market !== market || purple.through !== close) throw new Error('Spot zone filter is awaiting the matching closed Spot hour.');
-  if (purple.signals.some(signal => signal.closedAt * 1000 === close)) return 'impulse';
+  if (includeCurrentPurple && purple.signals.some(signal => signal.closedAt * 1000 === close)) return 'impulse';
   const recentAnchor = [...purple.signals].reverse().find(signal => signal.closedAt * 1000 < close);
-  const anchor = recentAnchor ?? archivedSpotZoneAnchor(market, close, archivedContinuation(market), recent);
+  const anchor = recentAnchor ?? archivedSpotZoneAnchor(market, close, archivedContinuation(market), recent)
+    ?? archivedSpotZoneAnchor(market, close, readShippedZoneContext(market), recent);
   if (!anchor) throw new Error('Spot zone filter cannot verify a prior Purple anchor.');
   const needed = Math.floor((anchor.closedAt * 1000 - HOUR) / DAY) * DAY;
   if (!recentAnchor && (close - needed) / HOUR > 1999)

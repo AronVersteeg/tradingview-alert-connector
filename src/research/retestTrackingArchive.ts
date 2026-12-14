@@ -21,12 +21,12 @@ export type TrackingExtension = {
 };
 export type TrackingArchive = TrackingExtension & { revision: string };
 
-// Each verified suffix is published as one atomic file. The trading monitor
-// continues to use its original archive, never this research-only extension.
-export function readTrackingArchive(market: PurpleLineMarket): TrackingArchive | undefined {
+// Each verified suffix is published as one atomic file. Eligibility may only
+// consider immutable shipped archives, and must independently validate overlap and continuity.
+export function readTrackingArchive(market: PurpleLineMarket, shippedOnly = false): TrackingArchive | undefined {
   const asset = PURPLE_LINE_SETUPS[market].asset.toLowerCase();
   let latest: TrackingArchive | undefined;
-  for (const dir of ['data/verified-retest', 'research-data/tracking']) {
+  for (const dir of shippedOnly ? ['research-data/tracking'] : ['data/verified-retest', 'research-data/tracking']) {
     const file = path.resolve(__dirname, '../..', dir, asset + '.json');
     try {
       if (fs.statSync(file).size > 4 * 1024 * 1024) throw new Error('tracking archive too large');

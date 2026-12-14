@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import * as entry from '../src/services/ethGapDailyEntry';
 import * as green from '../src/services/greenLineEntry';
+import * as zones from '../src/services/btcZoneEntryFilter';
 import * as greenContinuation from '../src/research/greenContinuation';
 import * as gap from '../src/services/decentraderGapMonitor';
 import { ethIntrusionFuturesDeltaFeed, parseFuturesDeltaCandle } from '../src/services/intrusionFuturesDelta';
@@ -387,6 +388,52 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
       fs.rmSync(directory, { recursive: true, force: true });
     });
     const state = () => ({ gapDailyEntry: { activatedAt: iso(closeAt - HOUR) } });
+
+    if (asset === 'IMX') {
+      test.each([
+        ['correction', 1.99, 'purple-green-trail'],
+        ['correction', 2, 'atr-purple-line'],
+        ['impulse', 2, 'green-line'],
+        ['unknown', 2, null],
+        ['off', 2, null]
+      ] as const)('IMX Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
+        process.env.IMX_ENTRY_MODE = phase === 'off' ? 'off' : 'green';
+        process.env.SPOT_ZONE_FILTER_MARKETS = 'IMX-USD';
+        process.env.SPOT_ZONE_CORRECTION_START_ENABLED = 'true';
+        const zone = jest.spyOn(zones, 'readSpotEntryZone');
+        if (phase === 'unknown' || phase === 'off') zone.mockRejectedValue(new Error('Unverified phase'));
+        else zone.mockResolvedValue(phase);
+        const purple = jest.spyOn(green, 'readPurpleGapBreakSignal').mockResolvedValue({
+          ...signal(), setup: 'purple-green-trail', gap: { lower: 85, upper: 115, candleTime: signal().time - 3600 }
+        });
+        const greenRead = jest.spyOn(green, 'readGreenLineSignal').mockResolvedValue(greenSignal());
+        jest.spyOn(monitor, 'latestSpotIntrusions').mockReturnValue([{}]);
+        const { payload } = inputs();
+        payload.frames = [...Array.from({ length: 14 }, (_, i) => ({ ...payload.frames[0], startedAtMs: closeAt - (16 - i) * HOUR,
+          high: 121, low: 120, close: 120 })),
+          ...payload.frames.map((frame, i) => i === 0 ? { ...frame, high: 121, low: 120, close: 120 } : frame)];
+        (gap.fetchDydxHourlyCandlesForMarket as jest.Mock).mockResolvedValue([115,112,110,113,116].map((low,i) => ({
+          ticker: market, resolution: '1HOUR', startedAt: iso(closeAt - (5-i) * HOUR), open: String(low+2),
+          high: String(low+5), low: String(low), close: String(i === 4 ? 118 + ratio : low+3)
+        })));
+        orders.supportsEntrySubmissionCheckpoint = true;
+        orders.placeOrder.mockImplementationOnce(async (_alert: any, execution: any) => {
+          expect(execution.requireFlat).toBe(true);
+          await execution.beforeEntrySubmit();
+          position = { market, size: .4, entryPrice: 120 };
+        });
+        const managed: any = state();
+        await monitor.checkGapDailyEntry(managed, payload, {});
+        if (phase !== 'off') expect(zone).toHaveBeenCalledWith(market, closeAt, payload, false);
+        else expect(zone).not.toHaveBeenCalled();
+        expect(purple).toHaveBeenCalledTimes(phase === 'correction' ? 1 : 0);
+        expect(greenRead).toHaveBeenCalledTimes(phase === 'impulse' ? 1 : 0);
+        expect(orders.placeOrder).toHaveBeenCalledTimes(expected ? 1 : 0);
+        if (expected) expect(orders.placeOrder.mock.calls[0][0]).toMatchObject({
+          market, static_sl: 118, take_profits: [], gap_daily_entry: { setup: expected }
+        });
+      });
+    }
 
     if (asset === 'BTC') {
       test.each(['loss', 'pending', 'winner', 'opposite', 'consumed', 'strong', 'priority', 'fallback'] as const)(
