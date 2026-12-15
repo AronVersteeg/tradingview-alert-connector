@@ -16,5 +16,14 @@ export function compareRetestWithExecution(trade, positions) {
   const net = Number.isFinite(costs?.netPnlUsd) ? costs.netPnlUsd * factor : undefined;
   if (!Number.isFinite(net ?? gross)) return;
   return { live, size, retestPnl: net ?? gross,
-    retestBasis: net === undefined ? 'gross' : costs.missingFundingHours > 0 ? 'partial-funding' : 'net' };
+    retestBasis: net === undefined ? 'gross' : costs.missingFundingHours === 0 ? 'net' : 'partial-funding' };
+}
+
+// Model delta is comparable only with complete modeled costs and a live position
+// whose total opened/closed size equals its peak. Funding still scales in the model.
+export function comparableRetestDelta(match) {
+  const actual = match?.live?.execution;
+  if (actual?.sizeComparable !== true || match.retestBasis !== 'net' ||
+      !Number.isFinite(match.retestPnl) || !Number.isFinite(actual.reportedPnl)) return;
+  return { modelAtLiveSize: match.retestPnl, modelMinusLive: match.retestPnl - actual.reportedPnl };
 }
