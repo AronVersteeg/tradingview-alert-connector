@@ -27,12 +27,14 @@ export function retestExecutionPositions(rows: any[], market: string) {
     const ended = row.status !== 'OPEN';
     const openedSize = indexerNumber(row.sumOpen);
     const closedSize = indexerNumber(row.sumClose);
+    const peakSize = indexerNumber(row.maxSize);
     const reportedPnl = indexerNumber(row.realizedPnl);
     const reportedFunding = indexerNumber(row.netFunding);
     // Closed positions have size zero. maxSize is peak exposure, not executed volume.
     const execution = row.status === 'CLOSED' && openedSize !== undefined && openedSize > 0 && openedSize === closedSize &&
       Number.isFinite(closedAt) && closedAt > openedAt && Number.isFinite(exitPrice) && exitPrice > 0 && reportedPnl !== undefined
-      ? { filledSize: openedSize, reportedPnl, reportedFunding } : undefined;
+      ? { filledSize: openedSize, reportedPnl, reportedFunding,
+        ...(peakSize !== undefined && Math.abs(peakSize) === openedSize ? { sizeComparable: true } : {}) } : undefined;
     return [{ id: createHash('sha256').update(JSON.stringify([row.id || '', row.createdAt, row.side])).digest('hex').slice(0, 24),
       direction, openedAt, entryPrice, status: row.status as 'OPEN' | 'CLOSED' | 'LIQUIDATED',
       closedAt: ended && Number.isFinite(closedAt) && closedAt >= openedAt ? closedAt : null,
