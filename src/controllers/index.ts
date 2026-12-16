@@ -1177,7 +1177,8 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (view === 'trade-markers') return res.send({ market, strategy: mode, from: coverage.from,
       through: coverage.through, incompleteAt: coverage.incompleteAt, symbol: PURPLE_LINE_SETUPS[market].symbol, tracking,
       venue: 'Binance Spot', interval: '1h', markers: [...spotMarkers.map(marker => ({ ...marker, loss: losses.has(marker.time) })),
-        ...awaiting.map(({ time, closedAt, direction, close }) => ({ time, closedAt, direction, close, loss: false, pending: true }))] });
+        ...awaiting.map(({ time, closedAt, direction, close, dailyLevels }) => ({ time, closedAt, direction, close,
+          ...((mode === 'purple' || mode === 'atr-purple') && dailyLevels?.length ? { dailyLevels } : {}), loss: false, pending: true }))] });
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
       lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });

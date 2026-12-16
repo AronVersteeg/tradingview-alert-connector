@@ -24,15 +24,15 @@ export function closedRetestLossSignalTimes(trades: readonly LossCandidate[]): n
   return trades.filter(closedRetestLoss).map(trade => trade.signalAt / 1000);
 }
 
-type SpotSignal = Pick<Context['signals'][number], 'time' | 'closedAt' | 'direction' | 'close'>;
+type SpotSignal = Pick<Context['signals'][number], 'time' | 'closedAt' | 'direction' | 'close' | 'dailyLevels'>;
 
 export function retestTradeMarkers(spotSignals: readonly SpotSignal[],
-  trades: readonly (LossCandidate & { openedAt: number; direction: Direction })[]) {
+  trades: readonly (LossCandidate & { openedAt: number; direction: Direction })[], includeDailyLevels = false) {
   const bySignalTime = new Map(trades.map(trade => [trade.signalAt, trade]));
-  return spotSignals.flatMap(({ time, closedAt, direction, close }) => {
+  return spotSignals.flatMap(({ time, closedAt, direction, close, dailyLevels }) => {
     const trade = bySignalTime.get(time * 1000);
     return trade && trade.direction === direction && trade.openedAt === closedAt * 1000
-      ? [{ time, closedAt, direction, close, loss: closedRetestLoss(trade) }] : [];
+      ? [{ time, closedAt, direction, close, ...(includeDailyLevels && dailyLevels?.length ? { dailyLevels } : {}), loss: closedRetestLoss(trade) }] : [];
   });
 }
 
@@ -291,7 +291,7 @@ export function buildGreenRetestWithHistory(history: Series | undefined, recent:
   const lastCheckedHour = result.incompleteAt ?? result.through;
   const covered = new Set(result.candles.map(row => row.time * 1000)
     .filter(at => at >= result.from && at < lastCheckedHour));
-  return { ...result, strategy, atrMarkers, spotMarkers: retestTradeMarkers(context.signals, result.trades),
+  return { ...result, strategy, atrMarkers, spotMarkers: retestTradeMarkers(context.signals, result.trades, strategy === 'purple' || strategy === 'atr-purple'),
     missingDydxHours: (lastCheckedHour - result.from) / HOUR - covered.size,
     historyCoverage: extended ? 'archive-plus-recent' : history ? 'archive-only' : 'recent-only',
     reconstructedThrough: history?.context.through };

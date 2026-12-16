@@ -134,6 +134,27 @@
     constructor() { super('#fff59d'); }
   }
 
+  const PURPLE_CLOSE_FRAMES = [1, 2, 4, 8, 12];
+  function purpleCloseTimeframes(marker, closedSpot) {
+    // Binance Spot buckets start at 00:00 UTC. A simultaneous higher candle
+    // shares the final 1H close, but only if all of its component hours exist.
+    const { time, closedAt, close, direction, dailyLevels } = marker;
+    if (!Number.isSafeInteger(time) || time % 3600 || closedAt !== time + 3600) return [];
+    const validLevels = Array.isArray(dailyLevels) && dailyLevels.length &&
+      dailyLevels.every(price => Number.isFinite(price) && price > 0);
+    return PURPLE_CLOSE_FRAMES.map(hours => {
+      if (closedAt % (hours * 3600)) return { hours, state: 'not-closed' };
+      if (!validLevels || !['short', 'long'].includes(direction) ||
+          !Number.isFinite(close) || closedSpot.get(time) !== close) return { hours, state: 'unknown' };
+      for (let at = closedAt - hours * 3600; at < closedAt; at += 3600) {
+        const price = closedSpot.get(at);
+        if (!Number.isFinite(price) || price <= 0) return { hours, state: 'unknown' };
+      }
+      const beyond = dailyLevels.every(level => direction === 'short' ? close < level : close > level);
+      return { hours, state: beyond ? 'confirmed' : 'not-beyond' };
+    });
+  }
+
   class RetestCandleTimeLabels extends GapWeeklyBreakoutPrimitive {
     constructor(timeZone) {
       super();
@@ -158,7 +179,10 @@
           const anchor = this.coordinateForSignal(signal);
           if (!Number.isFinite(anchor) || anchor < 0 || anchor > width) continue;
           const text = this.format.format(signal.time * 1000);
-          const w = Math.ceil(ctx.measureText(text).width) + 10;
+          const textWidth = Math.ceil(ctx.measureText(text).width) + 10;
+          const cells = signal.cells || [];
+          const withCells = cells.length && textWidth + cells.length * 18 + 2 * inset <= width;
+          const w = textWidth + (withCells ? cells.length * 18 : 0);
           if (w + 2 * inset > width) continue;
           const x = Math.max(inset, Math.min(width - w - inset, Math.round(anchor - w / 2)));
           const lane = laneEnds.findIndex(end => x >= end + gap);
@@ -168,7 +192,16 @@
           ctx.fillStyle = '#161a25'; ctx.fillRect(x, y, w, h);
           ctx.strokeStyle = signal.color; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
           ctx.fillStyle = '#e7ecf1'; ctx.fillText(text, x + 5, y + h / 2);
-          this.labels.push({ time: signal.time, text, x, y, width: w, height: h });
+          if (withCells) cells.forEach(({ hours, state }, i) => {
+            const bx = x + textWidth + i * 18;
+            ctx.fillStyle = state === 'confirmed' ? '#b979d5' : '#222836';
+            ctx.fillRect(bx, y + 3, 15, 11);
+            ctx.fillStyle = state === 'confirmed' ? '#141019' : '#a9afbc';
+            const value = state === 'unknown' ? `${hours}?` : String(hours);
+            ctx.fillText(value, bx + (15 - ctx.measureText(value).width) / 2, y + h / 2);
+          });
+          this.labels.push({ time: signal.time, text, x, y, width: w, height: h,
+            ...(withCells ? { cells: cells.map(cell => ({ ...cell })) } : {}) });
         }
         ctx.restore();
       });
@@ -176,7 +209,7 @@
   }
 
   const api = Object.freeze({ indexGapEdges, closeBreaksGap, buildGapWeeklyBreakouts, buildGapDailyBreakouts, buildDailyFractalBreakouts, buildWeeklyFractalBreakouts,
-    GapWeeklyBreakoutPrimitive, GapDailyBreakoutPrimitive, RetestCandleTimeLabels });
+    GapWeeklyBreakoutPrimitive, GapDailyBreakoutPrimitive, RetestCandleTimeLabels, purpleCloseTimeframes });
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.BtcSpotGapWeeklyBreakouts = api;
 })(typeof globalThis === 'object' ? globalThis : this);

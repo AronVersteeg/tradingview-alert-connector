@@ -15,7 +15,7 @@
   {
     const toggle = document.getElementById('spotChartIntrusionDailyBreaks').parentElement;
     toggle.lastChild.textContent = intrusionLabel;
-    toggle.title = `${symbol} Purple retest entries. F5m is observe-only.`;
+    toggle.title = `${symbol} Purple Retest. F5m is alleen ter observatie. Vakjes 1/2/4/8/12: paars = tegelijk gesloten voorbij Daily, grijs = niet bevestigd, ? = data ontbreekt (Binance Spot, UTC).`;
     document.getElementById('spotChartIntrusionDailyStatus').textContent = `${intrusionLabel} pending`;
   }
   panel.hidden = false;
@@ -476,7 +476,12 @@
     const byTime = new Map();
     for (const overlay of retestLineOverlays) {
       if (!byId(overlay.toggle).checked) continue;
-      for (const marker of overlay.markers || []) byTime.set(marker.time, { time: marker.time, color: overlay.layer.color });
+      for (const marker of overlay.markers || []) {
+        const previous = byTime.get(marker.time);
+        const purple = overlay.mode === 'purple' || overlay.mode === 'atr-purple';
+        const cells = purple ? gapWeeklyBreaks.purpleCloseTimeframes(marker, retestCandleCloses) : previous?.cells;
+        byTime.set(marker.time, { time: marker.time, color: overlay.layer.color, cells });
+      }
     }
     retestTimeLabels.setData([...byTime.values()].sort((a, b) => a.time - b.time));
   }

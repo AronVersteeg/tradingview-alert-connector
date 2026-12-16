@@ -43,6 +43,7 @@ test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s emits exact
     expect(spotMarkers).toEqual(trades.map(trade => ({
       time: trade.signalAt / 1000, closedAt: trade.openedAt / 1000,
       direction: trade.direction, close: series.context.signals.find(signal => signal.time === trade.signalAt / 1000)?.close,
+      ...((mode === 'purple' || mode === 'atr-purple') && trade.dailyLevels?.length ? { dailyLevels: trade.dailyLevels } : {}),
       loss: marked.has(trade.signalAt / 1000)
     })));
   }

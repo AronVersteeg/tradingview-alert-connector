@@ -1564,7 +1564,7 @@
           <label class="spot-chart-toggle" title="Weekly fractals"><input type="checkbox" id="spotChartWeekly" checked><i class="spot-fractal-swatch weekly"></i>Weekly</label>
           <label class="spot-chart-toggle" title="Recorded intrusion and a fresh gap edge close break on the same Binance Spot 1H candle"><input type="checkbox" id="spotChartGapIntrusions"><i class="spot-fractal-swatch gap-intrusion"></i>Intrusion / gap break</label>
           <label class="spot-chart-toggle" title="Green plus dYdX break body at least 2x the prior 14-hour Binance Spot ATR"><input type="checkbox" id="spotChartAtr"><i class="spot-fractal-swatch atr-entry"></i>ATR</label>
-          <label class="spot-chart-toggle" title="Purple plus dYdX break body at least 2x the prior 14-hour Binance Spot ATR"><input type="checkbox" id="spotChartAtrPurple" checked><i class="spot-fractal-swatch atr-purple-entry"></i>ATR Purple</label>
+          <label class="spot-chart-toggle" title="Purple plus dYdX break body at least 2x the prior 14-hour Binance Spot ATR. Vakjes 1/2/4/8/12: tegelijk gesloten Binance Spot candles (UTC). Paars = gesloten voorbij de gebroken Daily, grijs = niet bevestigd, ? = data ontbreekt."><input type="checkbox" id="spotChartAtrPurple" checked><i class="spot-fractal-swatch atr-purple-entry"></i>ATR Purple</label>
           <label class="spot-chart-toggle" title="First non-ATR Purple in the same direction if the latest ATR Purple retest trade closed at a loss"><input type="checkbox" id="spotChartAtrPurplePlus"><i class="spot-fractal-swatch atr-purple-plus-entry"></i>ATR Purple +</label>
           <label class="spot-chart-toggle" title="Same closed 1H candle newly breaks a gap edge and an intact confirmed Weekly fractal"><input type="checkbox" id="spotChartGapWeeklyBreaks"><i class="spot-fractal-swatch gap-weekly-break"></i>Gap / W break</label>
           <label class="spot-chart-toggle" title="Same closed 1H candle newly breaks a gap edge and an intact confirmed Daily fractal"><input type="checkbox" id="spotChartGapDailyBreaks"><i class="spot-fractal-swatch gap-daily-break"></i>Gap / D break</label>
@@ -1880,14 +1880,14 @@
   <script defer src="/assets/btc-spot-chart/hourly-fractal-boxes.js"></script>
   <script defer src="/assets/btc-spot-chart/order-blocks.js"></script>
   <script defer src="/assets/btc-spot-chart/gap-boxes.js"></script>
-  <script defer src="/assets/btc-spot-chart/gap-weekly-breakouts.js"></script>
+  <script defer src="/assets/btc-spot-chart/gap-weekly-breakouts.js?v=purple-frames-1"></script>
   <script defer src="/assets/btc-spot-chart/futures-delta.js"></script>
   <script defer src="/assets/btc-spot-chart/spot-poc.js"></script>
   <script defer src="/assets/btc-spot-chart/intrusion-daily-breakouts.js"></script>
   <script defer src="/assets/btc-spot-chart/manual-levels.js"></script>
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
-  <script defer src="/assets/btc-spot-chart/chart.js"></script>
+  <script defer src="/assets/btc-spot-chart/chart.js?v=purple-frames-1"></script>
   <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=execution-reconciliation-1"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
