@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { compareRetestWithExecution } from '../public/btc-spot-chart/retest-comparison.mjs';
+import { comparableRetestDelta, compareRetestWithExecution } from '../public/btc-spot-chart/retest-comparison.mjs';
 
 const openedAt = Date.parse('2026-12-03T06:00:00Z');
 const trade = { status: 'CLOSED', direction: 'short', openedAt, size: 0.00415578, grossPnl: 47.6909209,
   costs: { netPnlUsd: 47.479067145, missingFundingHours: 77 } };
-const live = { status: 'CLOSED', direction: 'short', openedAt: openedAt + 42_811,
+const live = { id: 'closed-fixture', status: 'CLOSED', direction: 'short', openedAt: openedAt + 42_811,
   closedAt: Date.parse('2026-12-06T11:05:18.809Z'), entryPrice: 56828, exitPrice: 45291.9,
-  execution: { filledSize: 0.001, reportedPnl: 11.485039, reportedFunding: 0.01035 } };
+  execution: { filledSize: 0.001, reportedPnl: 11.485039, reportedFunding: 0.01035, sizeComparable: true } };
+
+test('only reports a difference for comparable volume and complete model costs', () => {
+  const complete = { ...trade, costs: { ...trade.costs, missingFundingHours: 0 } };
+  const match = compareRetestWithExecution(complete, [live]);
+  assert.equal(comparableRetestDelta(match).modelMinusLive, match.retestPnl - live.execution.reportedPnl);
+  assert.equal(comparableRetestDelta(compareRetestWithExecution(trade, [live])), undefined);
+  const uncertain = { ...live, execution: { ...live.execution, sizeComparable: undefined } };
+  assert.equal(comparableRetestDelta(compareRetestWithExecution(complete, [uncertain])), undefined);
+});
 
 test('compares the real BTC position at identical quantity, without presenting absent funding as zero', () => {
   const result = compareRetestWithExecution(trade, [live]);
@@ -62,7 +71,7 @@ async function exerciseDashboard(sourceKey, market) {
           if (options.headers['X-Webhook-Token'] !== 'fixture-token') return { ok: false, status: 401 };
           return { ok: true, json: async () => ({ market, signals: [
             { signalAt: model.signalAt, closedAt: openedAt, direction: 'short', setup: 'atr-line', position: live },
-            { signalAt: openedAt, closedAt: openedAt + 3_600_000, direction: 'long', setup: 'atr-line', position: { status: 'OPEN' } }
+            { signalAt: openedAt, closedAt: openedAt + 3_600_000, direction: 'long', setup: 'atr-line', position: { id: 'open-fixture', status: 'OPEN' } }
           ] }) };
         }
         const query = new URL(url, 'https://fixture.invalid').searchParams;
@@ -76,7 +85,8 @@ async function exerciseDashboard(sourceKey, market) {
       }
     });
     const url = new URL('../public/btc-spot-chart/trade-replay.js', import.meta.url);
-    const source = (await readFile(url, 'utf8')).replace("'./retest-comparison.mjs'", JSON.stringify(new URL('./retest-comparison.mjs', url).href));
+    const source = (await readFile(url, 'utf8')).replace(/'(\.\/retest-comparison\.mjs(?:\?[^']*)?)'/,
+      (_, specifier) => JSON.stringify(new URL(specifier, url).href));
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${market}`);
     const sizing = nodes.get('btcReplaySizing');
     assert.equal(sizing.value, 'risk-and-collateral');
@@ -100,6 +110,8 @@ async function exerciseDashboard(sourceKey, market) {
     const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
     assert.ok(cells.some(value => value.includes('11,49')));
     assert.ok(cells.some(value => value.includes('11,42') && value.includes('funding onvolledig')));
+    assert.ok(cells.some(value => value.includes('Niet berekend')));
+    assert.ok(!cells.some(value => value.includes('funding en fees blijven modelwaarden')));
     assert.ok(cells.some(value => value.includes('al een positie open')));
     assert.equal(nodes.get('btcReplayExecution').hidden, false);
 
