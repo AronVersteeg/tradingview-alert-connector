@@ -1,11 +1,50 @@
-const ENTRY_WINDOW_MS = 5 * 60_000;
+const HOUR = 3_600_000;
+const setupModes = new Map([['green-line', 'green'], ['atr-line', 'atr'], ['purple-green-trail', 'purple'],
+  ['atr-purple-line', 'atr-purple'], ['atr-purple-plus-line', 'atr-purple-plus']]);
+export const setupMode = signal => setupModes.get(signal.setup);
 
-export function compareRetestWithExecution(trade, positions) {
-  if (trade?.status !== 'CLOSED' || !Number.isFinite(trade.openedAt) || !Array.isArray(positions)) return;
-  const matches = positions.filter(position => position.direction === trade.direction &&
-    Number.isFinite(position.openedAt) && position.openedAt >= trade.openedAt && position.openedAt <= trade.openedAt + ENTRY_WINDOW_MS);
-  if (matches.length !== 1) return;
-  const live = matches[0];
+export function executionLink(list, signals, signal, detail) {
+  const mode = setupMode(signal);
+  const live = signal.position;
+  if (!mode || signal.verification !== 'verified' || !live?.id || live.status !== 'CLOSED' ||
+      !Number.isFinite(live.execution?.reportedPnl) || !Number.isFinite(live.execution.filledSize) || live.execution.filledSize <= 0 ||
+      !Number.isSafeInteger(signal.signalAt) || signal.signalAt % HOUR || signal.closedAt !== signal.signalAt + HOUR ||
+      !['long', 'short'].includes(signal.direction) || live.direction !== signal.direction ||
+      !Number.isFinite(live.openedAt) || live.openedAt < signal.closedAt || live.openedAt > signal.closedAt + 300_000 ||
+      !Number.isFinite(live.closedAt) || live.closedAt <= live.openedAt ||
+      signals.filter(row => row.position?.id === live.id || row.closedAt === signal.closedAt).length !== 1)
+    return { reason: 'unverified' };
+
+  const end = list.strategy === 'zone' ? list.zone?.verifiedThrough : list.through;
+  if (!Number.isFinite(list.from) || !Number.isFinite(end) || !Number.isFinite(list.through))
+    return { reason: 'dekking onbekend' };
+  const through = Math.min(end, list.through, list.incompleteAt ?? Infinity, list.tracking?.verifiedThrough ?? Infinity);
+  if (!Number.isFinite(through)) return { reason: 'dekking onbekend' };
+  if (signal.signalAt < list.from || signal.closedAt >= through)
+    return { reason: list.strategy === 'zone' ? 'buiten Zone-archief' : 'buiten Retest-dekking' };
+  const matches = list.trades.filter(row => row.openedAt === signal.closedAt);
+  if (!matches.length) return { reason: 'missing' };
+  if (matches.length !== 1) return { reason: 'meerdere modeltrades' };
+  const row = matches[0];
+  // Retest summary rows use the exact entry hour in milliseconds as their unique id.
+  if (row.id !== String(signal.closedAt) || row.direction !== signal.direction || (row.entryMode ?? list.strategy) !== mode ||
+      row.signalAt !== undefined && row.signalAt !== signal.signalAt) return { reason: 'afwijkend signaal of andere modus' };
+  if (detail && (detail.id === row.id || detail.openedAt === row.openedAt) &&
+      (detail.id !== row.id || detail.signalAt !== signal.signalAt || detail.openedAt !== row.openedAt ||
+       detail.closedAt !== row.closedAt || detail.direction !== row.direction || detail.entryMode !== row.entryMode ||
+       detail.status !== row.status || detail.grossPnl !== row.grossPnl || detail.costs?.netPnlUsd !== row.costs?.netPnlUsd ||
+       detail.costs?.missingFundingHours !== row.costs?.missingFundingHours))
+    return { reason: 'lijst en tradedetail verschillen' };
+  if (!['OPEN', 'CLOSED'].includes(row.status) || list.tradeInterruptions?.some(item => item.tradeId === row.id) ||
+      row.status === 'CLOSED' && (!Number.isFinite(row.closedAt) || row.closedAt < row.openedAt || row.closedAt > through))
+    return { reason: 'onvolledig modelvenster' };
+  return { row };
+}
+
+export function compareRetestWithExecution(trade, list, signals, signal) {
+  const { row } = executionLink(list, signals, signal, trade);
+  if (!row || trade?.status !== 'CLOSED' || trade.id !== row.id) return;
+  const live = signal.position;
   const size = live.execution?.filledSize;
   if (live.status !== 'CLOSED' || !Number.isFinite(size) || size <= 0 || !Number.isFinite(trade.size) || trade.size <= 0 ||
     !Number.isFinite(live.execution.reportedPnl) || !Number.isFinite(live.closedAt) || !Number.isFinite(live.exitPrice)) return;
@@ -16,14 +55,15 @@ export function compareRetestWithExecution(trade, positions) {
   const net = Number.isFinite(costs?.netPnlUsd) ? costs.netPnlUsd * factor : undefined;
   if (!Number.isFinite(net ?? gross)) return;
   return { live, size, retestPnl: net ?? gross,
-    retestBasis: net === undefined ? 'gross' : costs.missingFundingHours === 0 ? 'net' : 'partial-funding' };
+    retestBasis: net === undefined ? 'gross' : costs.missingFundingHours === 0 &&
+      [costs.entryFeeUsd, costs.exitFeeUsd, costs.fundingPnlUsd].every(Number.isFinite) ? 'net' : 'partial-funding' };
 }
 
 // Model delta is comparable only with complete modeled costs and a live position
 // whose total opened/closed size equals its peak. Funding still scales in the model.
 export function comparableRetestDelta(match) {
   const actual = match?.live?.execution;
-  if (actual?.sizeComparable !== true || match.retestBasis !== 'net' ||
+  if (actual?.sizeComparable !== true || !Number.isFinite(actual.reportedFunding) || match.retestBasis !== 'net' ||
       !Number.isFinite(match.retestPnl) || !Number.isFinite(actual.reportedPnl)) return;
   return { modelAtLiveSize: match.retestPnl, modelMinusLive: match.retestPnl - actual.reportedPnl };
 }

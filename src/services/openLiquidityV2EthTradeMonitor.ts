@@ -15,6 +15,7 @@ import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, readPurpleGapBr
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
 import { PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
+import { retestSignals } from './retestExecutionEvidence';
 import { atrPurpleParentLostBy, atrPurpleParentMatches, dydxPositionIdentity, noteUnverifiedAtrPurpleCandidate,
   priorUnverifiedAtrPurpleCandidate, type AtrPurpleParent } from './atrPurplePlusLive';
 import { PurpleLineContinuity } from './purpleLineContinuity';
@@ -1167,22 +1168,7 @@ export class OpenLiquidityV2EthTradeMonitor {
   }
 
   retestExecutionSignals() {
-    const entry = readState(this.config).gapDailyEntry;
-    const rows = new Map<number, { signalAt: number; closedAt: number; direction: 'long' | 'short'; setup: string }>();
-    const add = (signalAt: number, closedAt: number, direction: unknown, setup: unknown) => {
-      if (Number.isSafeInteger(signalAt) && signalAt > 0 && closedAt === signalAt + 3_600_000 &&
-          (direction === 'long' || direction === 'short') && typeof setup === 'string') {
-        rows.set(closedAt, { signalAt, closedAt, direction, setup });
-      }
-    };
-    for (const { decision } of entry?.decisionHistory ?? []) {
-      if (decision?.executionOutcome !== 'CONFIRMED' || !['PLACED', 'RECOVERED_AFTER_PARTIAL_EXECUTION'].includes(decision.outcome)) continue;
-      add(Date.parse(decision.candleStartedAt), Date.parse(decision.candleClosedAt), decision.direction, decision.setup);
-    }
-    const intent = entry?.intent;
-    if (intent?.outcome === 'CONFIRMED' && 'setup' in intent.signal) add(intent.signal.time * 1000,
-      intent.signal.closedAt * 1000, intent.signal.direction, intent.signal.setup);
-    return [...rows.values()].sort((a, b) => b.closedAt - a.closedAt).slice(0, 16);
+    return retestSignals(this.config.market, readState(this.config).gapDailyEntry);
   }
 
   getZoneStatus(close = Math.floor(Date.now() / HOUR_MS) * HOUR_MS) {

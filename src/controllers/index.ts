@@ -1234,14 +1234,9 @@ router.get('/open-liquidity/v2/retest-executions', async (req, res) => {
     const monitor = openLiquidityV2MonitorForMarket(market);
     const client = dexRegistry.getDex('dydxv4') as any;
     const signals = monitor?.retestExecutionSignals() ?? [];
-    const positions = await client?.getRetestExecutionPositions(market);
-    if (!Array.isArray(positions)) throw new Error('Missing execution history.');
-    const linked = signals.map(signal => {
-      const matches = positions.filter(position => position.direction === signal.direction &&
-        position.openedAt >= signal.closedAt && position.openedAt <= signal.closedAt + 300_000);
-      return { ...signal, position: matches.length === 1 ? matches[0] : undefined };
-    });
-    return res.send({ market, signals: linked });
+    const report = await client?.getRetestExecutionPositions(market, signals);
+    if (report?.market !== market || !Array.isArray(report.signals)) throw new Error('Missing execution history.');
+    return res.send(report);
   } catch {
     return res.status(503).send({ error: 'dYdX execution temporarily unavailable.' });
   }
