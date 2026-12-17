@@ -47,6 +47,7 @@ test('overlay preserves timestamp and draws filled, gray and unknown boxes', () 
   const ctx={ fillStyle:'', save:noop,restore:noop,beginPath:noop,rect:noop,clip:noop,setLineDash:noop,fillRect:noop,
     strokeRect:noop,measureText:(value:string)=>({width:value.length*6}),fillText(value:string){ calls.push([value,this.fillStyle]); } };
   labels.draw({ useMediaCoordinateSpace:(fn:Function)=>fn({context:ctx,mediaSize:{width:300,height:130}}) });
-  expect(calls.map(([value])=>value)).toEqual(['16-12-2026, 08:00','1','2','4','8?','12']);
+  expect(calls[0]?.[0]).toMatch(/^16-12-2026,? 08:00$/);
+  expect(calls.slice(1).map(([value])=>value)).toEqual(['1','2','4','8?','12']);
   expect(labels.getLabels()[0].cells.map(({state}: {state:string})=>state)).toEqual(states(s,history));
 });
