@@ -20,14 +20,26 @@ describe('The List', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  test('starts with twenty-nine cases, separating impulse labels from a loss-only report', () => {
+  test('hides retired records without changing stored evidence or suppressing similar tickers', () => {
+    const file = process.env.INTRUSION_THE_LIST_FILE!;
+    const records = ['SOL-USD', 'IMX-USD', 'PAXG-USD', 'XAG-USD', 'SOLV-USD'].map(market => ({
+      market, key: market + '|audit', alertTimestamp: '2026-12-01 01:00:00'
+    }));
+    const original = JSON.stringify({ records });
+    fs.writeFileSync(file, original);
+    const visible = intrusionTheListSnapshot().records.filter(row => row.key.endsWith('|audit'));
+    expect(visible.map(row => row.market)).toEqual(['SOLV-USD']);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
+  });
+
+  test('starts with twenty-four cases, separating impulse labels from a loss-only report', () => {
     const snapshot = intrusionTheListSnapshot();
     expect(snapshot.methodology.selectedMetric).toBe('OI_FLUSH_PCT');
     expect(snapshot.methodology.strongWhenContractChangePctLte).toBe(-1.8);
-    expect(snapshot.records).toHaveLength(29);
-    expect(snapshot.methodology.labeledSampleSize).toBe(28);
+    expect(snapshot.records).toHaveLength(24);
+    expect(snapshot.methodology.labeledSampleSize).toBe(23);
     expect(snapshot.records.filter((record) => record.userLabel === 'STRONG')).toHaveLength(6);
-    expect(snapshot.records.filter((record) => record.userLabel === 'WEAK')).toHaveLength(22);
+    expect(snapshot.records.filter((record) => record.userLabel === 'WEAK')).toHaveLength(17);
 
     const moderateStrong = snapshot.records
       .find((record) => record.key === 'INJ-USD|2026-08-28 16:00:00');
@@ -55,12 +67,11 @@ describe('The List', () => {
     });
   });
 
-  test('records the five late-August and September false outcomes against their original cases', () => {
+  test('records the four late-August and September false outcomes against their original cases', () => {
     const records = intrusionTheListSnapshot().records;
     const expected = [
       ['INJ-USD|2026-08-31 01:00:00', 1.0504007381189506, false],
       ['INJ-USD|2026-09-01 08:00:00', 1.0059355189300012, false],
-      ['SOL-USD|2026-09-01 18:00:00', 0.0720722355503911, false],
       ['INJ-USD|2026-09-01 20:00:00', 0.7572342804394117, true],
       ['INJ-USD|2026-09-02 00:00:00', 0.9776061498412592, true]
     ] as const;
@@ -111,16 +122,14 @@ describe('The List', () => {
       expect(matches[0].automaticLabel).toBe('IQ WEAK');
       expect(matches[0].impulseQuality).toEqual(storedQuality);
       expect(matches[0].candleReview).toEqual(candleReview);
-      expect(snapshot.methodology.labeledSampleSize).toBe(28);
+      expect(snapshot.methodology.labeledSampleSize).toBe(23);
     }
   });
 
-  test('adds the seven September outcomes with Dutch times and unchanged automatic assessments', () => {
+  test('adds the five September outcomes with Dutch times and unchanged automatic assessments', () => {
     const records = intrusionTheListSnapshot().records;
     const expected = [
       ['BTC-USD|2026-09-03 18:00:00', '03-09-2026 20:00 NL', 'WEAK', -0.487456221422522],
-      ['SOL-USD|2026-09-02 09:00:00', '02-09-2026 11:00 NL', 'WEAK', 0.49889688740754057],
-      ['SOL-USD|2026-09-02 10:00:00', '02-09-2026 12:00 NL', 'WEAK', 1.564014295545335],
       ['ZEC-USD|2026-09-02 10:00:00', '02-09-2026 12:00 NL', 'WEAK', -1.297872996637106],
       ['ZEC-USD|2026-09-02 11:00:00', '02-09-2026 13:00 NL', 'WEAK', 1.4691702303321952],
       ['INJ-USD|2026-09-02 22:00:00', '03-09-2026 00:00 NL', 'WEAK', 0.5564487181533462],
@@ -132,9 +141,9 @@ describe('The List', () => {
       expect(matches[0]).toMatchObject({ timestampNl, userLabel, automaticLabel: 'IQ WEAK' });
       expect(matches[0].impulseQuality.openInterest?.contractChangePct).toBeCloseTo(oiChange, 10);
     }
-    expect(records.find((record) => record.key === expected[5][0])?.userLabelNote)
+    expect(records.find((record) => record.key === expected[3][0])?.userLabelNote)
       .toContain('strong false impulse');
-    expect(records.find((record) => record.key === expected[6][0])?.userLabelNote)
+    expect(records.find((record) => record.key === expected[4][0])?.userLabelNote)
       .toContain('Realized profit is not confirmed');
   });
 
@@ -197,7 +206,7 @@ describe('The List', () => {
       expect(matches[0].userLabelNote).toContain('hele dikke false impulse');
       expect(matches[0].impulseQuality).toEqual(storedQuality);
       expect(matches[0].candleReview).toEqual(candleReview);
-      expect(snapshot.methodology.labeledSampleSize).toBe(28);
+      expect(snapshot.methodology.labeledSampleSize).toBe(23);
     }
   });
 
@@ -208,7 +217,6 @@ describe('The List', () => {
       ['INJ-USD|2026-09-06 05:00:00', 'POTENTIAL', -0.9797534630839766],
       ['INJ-USD|2026-09-06 09:00:00', 'UNCLASSIFIED', 0.07732865324154847],
       ['INJ-USD|2026-09-06 19:00:00', 'TRUE', -0.28532620766250627],
-      ['SOL-USD|2026-09-06 12:00:00', 'FALSE', -0.3840384759166149]
     ] as const;
     for (const [key, impulse, oi] of cases) {
       const matches = records.filter(r => r.key === key);
@@ -225,12 +233,17 @@ describe('The List', () => {
       .toMatchObject({ reported: true, verifiedBeforeDelayCutoff: false });
   });
 
-  test('the six reference measurements agree with the archived original assessments', () => {
+  test('keeps all six archived assessments but excludes SOL from active measurements', () => {
     const evidence = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/research/the-list-2026-09-07-evidence.json'), 'utf8'));
     const records = intrusionTheListSnapshot().records;
     expect(evidence.records).toHaveLength(6);
+    expect(evidence.records.filter((row: any) => row.market === 'SOL-USD')).toHaveLength(1);
     for (const original of evidence.records) {
       const reference = records.find(r => r.key === original.key)!;
+      if (original.market === 'SOL-USD') {
+        expect(reference).toBeUndefined();
+        continue;
+      }
       expect(reference).toMatchObject({
         timestampNl: original.timestampNl, direction: original.direction,
         delayCutoffAt: original.delayCutoffAt, automaticLabel: original.automaticLabel

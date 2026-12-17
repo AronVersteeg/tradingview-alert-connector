@@ -57,10 +57,7 @@ describe('BTC manual entry and TP override', () => {
     ['BTC-USD', 'BTCUSDT'],
     ['ETH-USD', 'ETHUSDT'],
     ['INJ-USD', 'INJUSDT'],
-    ['SOL-USD', 'SOLUSDT'],
     ['ZEC-USD', 'ZECUSDT'],
-    ['PAXG-USD', 'XAUUSDT'],
-    ['XAG-USD', 'XAGUSDT']
   ])('configures %s manual triggers from %s closed candles', (market, symbol) => {
     expect(manualTradeOverrideConfigForMarket(market)).toMatchObject({ market, symbol });
   });
@@ -100,15 +97,15 @@ describe('BTC manual entry and TP override', () => {
 
   test('uses the selected pair in the trigger email header', () => {
     expect(btcManualTriggerEmailSubject({
-      market: 'PAXG-USD',
+      market: 'ETH-USD',
       direction: 'short',
-      signature: 'manual-gold-test',
+      signature: 'manual-eth-test',
       signalCandleStartedAt: '2026-09-10T13:00:00.000Z',
       signalCandleClosedAt: '2026-09-10T13:59:59.999Z',
       signalClose: 4_500,
       closeTrigger: 4_550,
       takeProfits: []
-    })).toBe('GOLD MANUAL SHORT TRIGGERED | 10-09-2026 15:00 NL');
+    })).toBe('ETH MANUAL SHORT TRIGGERED | 10-09-2026 15:00 NL');
   });
 
   test('keeps manual plans isolated per pair on the shared persistent-data directory', () => {

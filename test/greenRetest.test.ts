@@ -126,8 +126,8 @@ describe('Green retest using current gates', () => {
       tradeInterruptions: [{ tradeId: String(at(5)), at: at(8) }], trades: [{ status: 'INCOMPLETE' }]
     });
     expect(() => decodeGreenHistory('BTC-USD', { ...file, model: 'other' }, at(11))).toThrow('metadata');
-    expect(() => decodeGreenHistory('SOL-USD', { ...file, model: PURPLE_LINE_SETUPS['SOL-USD'].modelVersion,
-      priceStepUsd: PURPLE_LINE_SETUPS['SOL-USD'].priceStepUsd }, at(11))).toThrow('metadata');
+    expect(() => decodeGreenHistory('ZEC-USD', { ...file, model: PURPLE_LINE_SETUPS['ZEC-USD'].modelVersion,
+      priceStepUsd: PURPLE_LINE_SETUPS['ZEC-USD'].priceStepUsd }, at(11))).toThrow('metadata');
     expect(() => decodeGreenHistory('BTC-USD', { ...file, greens: file.greens.slice().reverse() }, at(11))).toThrow('event history');
   });
 

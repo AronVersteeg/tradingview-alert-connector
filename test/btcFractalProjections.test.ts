@@ -74,7 +74,7 @@ describe('BTC Spot fractal projection read cache', () => {
 });
 
 describe('closed-hour D/W/M projection geometry', () => {
-  describe.each(['BTC', 'ETH', 'SOL'])('%s close-only fractal breaks', asset => {
+  describe.each(['BTC', 'ETH'])('%s close-only fractal breaks', asset => {
     test.each([
       ['D', 'daily', '2026-10-10T00:00:00Z', '2026-10-12T23:59:59.999Z', '2026-10-14T00:00:00Z'],
       ['W', 'weekly', '2026-09-14T00:00:00Z', '2026-10-04T23:59:59.999Z', '2026-10-12T00:00:00Z'],

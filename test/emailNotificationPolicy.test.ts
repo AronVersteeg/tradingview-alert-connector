@@ -7,7 +7,7 @@ import * as v2 from '../src/services/openLiquidityV2EthTradeMonitor';
 const smtp: any = { host: 'fixture.invalid', port: 587, sender: 'fixture@example.invalid',
   recipients: ['fixture@example.invalid'], useTls: false, useSsl: false, timeoutMs: 10, jobName: 'fixture' };
 const templates: Record<string, any> = { BTC: v2.openLiquidityV2BtcIntrusionMonitor,
-  ETH: v2.openLiquidityV2EthTradeMonitor, SOL: v2.openLiquidityV2SolTradeMonitor, ZEC: v2.openLiquidityV2ZecTradeMonitor };
+  ETH: v2.openLiquidityV2EthTradeMonitor, INJ: v2.openLiquidityV2InjTradeMonitor, ZEC: v2.openLiquidityV2ZecTradeMonitor };
 
 describe('entry-only email policy', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -37,7 +37,7 @@ describe('entry-only email policy', () => {
     expect(connect).not.toHaveBeenCalled(); expect(secure).not.toHaveBeenCalled();
   });
 
-  test.each(['BTC', 'ETH', 'SOL', 'ZEC'])('%s confirmed entries reach the sender, without using a real SMTP server', async asset => {
+  test.each(['BTC', 'ETH', 'INJ', 'ZEC'])('%s confirmed entries reach the sender, without using a real SMTP server', async asset => {
     const connect = jest.spyOn(net, 'connect').mockImplementation(() => { throw new Error('Offline SMTP fixture'); });
     jest.spyOn(console, 'error').mockImplementation(() => {});
     await expect(gap.sendEmailBestEffort(smtp, `${asset} entry`, 'fixture', {
@@ -70,7 +70,7 @@ describe('entry-only email policy', () => {
     }
   });
 
-  describe.each(['BTC', 'ETH', 'SOL', 'ZEC'])('%s manual notification routing', asset => {
+  describe.each(['BTC', 'ETH', 'INJ', 'ZEC'])('%s manual notification routing', asset => {
     const market = `${asset}-USD`;
     const request: any = { market, direction: 'long', signature: `${asset}|manual-fixture`,
       signalCandleStartedAt: '2026-11-19T10:00:00.000Z', signalClose: 120, closeTrigger: 119 };

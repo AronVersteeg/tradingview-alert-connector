@@ -39,7 +39,7 @@ const pageHtml = fs.readFileSync('public/decentrader_liquidity_timelapse.html', 
 async function run() {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
   try {
-    const sources = ['BTC', 'ETH', 'SOL', 'ZEC', 'INJ', 'WLD', 'IMX', 'CRV', 'ARB']
+    const sources = ['BTC', 'ETH', 'ZEC', 'INJ', 'WLD', 'CRV', 'ARB']
       .map(asset => [asset, asset === 'BTC' ? 'open-v2' : `open-v2-${asset.toLowerCase()}`]);
     for (const [asset, source] of sources) for (const viewport of [{ width: 1280, height: 850 }, { width: 390, height: 844 }]) {
       const market = `${asset}-USD`;
@@ -234,7 +234,7 @@ async function run() {
       assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
       assert.deepEqual(errors, []);
       console.log(`${asset} Green retest ${viewport.width}px: chart, net P&L, funding, risk, identity and scrub/play passed.`);
-      await page.goto('https://btc-replay.test/decentrader/map?source=open-v2-gold');
+      await page.goto('https://btc-replay.test/decentrader/map?source=decentrader');
       assert(await page.locator('#btcTradeReplay').isHidden());
       await page.close();
     }

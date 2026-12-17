@@ -99,11 +99,9 @@ BTC plans use Binance Spot BTCUSDT 1H candles and Public V2 planning; other pair
 
 For BTC Public V2, `BTC_ENTRY_MODE` selects new entries with `manual` as the safe default. Automatic modes can be combined with commas, for example `BTC_ENTRY_MODE=atr-purple,atr-purple-plus`. Purple requires a native Binance Spot intrusion, fresh gap-box break and Daily close break on the same candle; Green requires the intrusion and gap-box break after a Purple in the same direction. Automatic modes use the same-hour dYdX candle-open initial SL, original fractal sizing, later same-direction Yellow-gated fractal trailing and no TPs. `purple-trail` remains an alias for `purple`. Manual retains its quarter-body SL. BTC Public V2 intrusion overlays remain Spot-native; the Decentrader map tab remains separate. Paused manual plans and existing position management are preserved. See [BTC entry modes and source/ownership safeguards](docs/BTC_ENTRY_MODE.md) before enabling automatic execution.
 
-ETH, INJ, SOL and ZEC have independent `ETH_ENTRY_MODE`, `INJ_ENTRY_MODE`, `SOL_ENTRY_MODE` and `ZEC_ENTRY_MODE` selectors accepting `green`, `purple`, `atr`, `atr-purple`, `manual` or `off`. ETH, SOL and ZEC keep their legacy fallback when unset; INJ stays off for new entries until explicitly selected. Selectors never bypass the pair's auto-trade kill switch. Automatic modes share the dYdX body-open SL and Yellow-gated trailing; Manual keeps its existing stop/TP policy. See [per-pair selectors](docs/PAIR_ENTRY_MODES.md).
+ETH, INJ and ZEC have independent `ETH_ENTRY_MODE`, `INJ_ENTRY_MODE` and `ZEC_ENTRY_MODE` selectors accepting `green`, `purple`, `atr`, `atr-purple`, `manual` or `off`. ETH and ZEC keep their legacy fallback when unset; INJ stays off for new entries until explicitly selected. Selectors never bypass the pair's auto-trade kill switch. Automatic modes share the dYdX body-open SL and Yellow-gated trailing; Manual keeps its existing stop/TP policy. See [per-pair selectors](docs/PAIR_ENTRY_MODES.md).
 
 WLD uses the same selectors via `WLD_ENTRY_MODE` and defaults to `off`. Its `/decentrader/map?source=open-v2-wld` tab uses Binance Spot `WLDUSDT` and a $0.005 gap grid; execution and replay use dYdX `WLD-USD`. Live entries also require `OPEN_LIQUIDITY_V2_WLD_AUTO_TRADE_ENABLED=true`.
-
-IMX is available at `/decentrader/map?source=open-v2-imx`, with Binance Spot `IMXUSDT` (including manual triggers), a $0.002 gap grid, and dYdX `IMX-USD` execution and replay. `IMX_ENTRY_MODE` defaults to `off` and accepts a single mode or an ordered comma-separated list such as `green,atr-purple`. New live orders also require `OPEN_LIQUIDITY_V2_IMX_AUTO_TRADE_ENABLED=true`. The shipped retest archive starts at 2025-11-21 12:00 UTC to avoid older gaps in verified dYdX hours.
 
 CRV (`/decentrader/map?source=open-v2-crv`) and ARB (`/decentrader/map?source=open-v2-arb`) use Binance Spot `CRVUSDT` and `ARBUSDT` for the dashboard and signals, including manual triggers. Their gap grids are $0.001 and $0.002, respectively. dYdX `CRV-USD` and `ARB-USD` supply replay and order execution. Each ships a continuous dYdX retest archive from 2025-11-21 11:00 UTC through 2026-11-22 15:00 UTC. Set the pair's entry mode and auto-trade switch explicitly to arm it; the dashboard works with trading off.
 
@@ -140,7 +138,7 @@ Public V2 position protection additionally checks at roughly 1H close +2 seconds
 
 Set `WEBHOOK_TOKEN` for the root TradingView-compatible webhook and `DECENTRADER_API_TOKEN` for mutating monitor endpoints such as manual checks and simulations. These are connector authentication secrets; they are unrelated to a dYdX API passphrase. Mutating endpoints reject requests when no secret is configured. Set `DYDX_V4_MANAGED_ORDERS_STATE_FILE` to a Render persistent-disk path so managed SL and TP client IDs survive deploys.
 
-Set `DECENTRADER_INTRUSION_CANDLE_FILTER_ENABLED=true` to gate BTC, ETH, INJ and Gold auto-trades behind an all-closed-candles confirmation. Reviews use matching Binance Futures 1H candles and, with `DECENTRADER_INTRUSION_VOLUME_DELTA_ENABLED=true`, every reviewed candle must also have same-direction Binance taker quote-volume delta (taker-buy quote volume minus taker-sell quote volume). Raw and FILTERED intrusion emails are now suppressed by the entry-only policy, even if legacy mail envs are true; their would-be send time still fixes the internal end of The Delay window. BTC Public V2 native Spot intrusion history continues without informational mail. A right-edge intrusion requires every fully closed candle before that cutoff, plus every corresponding delta, to be red; a left-edge intrusion requires all of them to be green. At least one fully closed candle is required, an open candle at the cutoff is excluded, and one mismatching candle or delta fails the filter. Missing authoritative candle or delta data keeps the alert in a pending review queue; it does not silently fall back to another feed. The Binance reader paginates from the oldest available map frame and caches the result, so replay/backtest coverage is no longer limited to the latest 1,000 hours and includes dates before 2 June when present in the map. The Delay table exposes the reviewed sequences for verification. Existing stored Delay/DOM history is retained as-is. When a delayed review passes, the historical frame proves the signal only: entry, gap, fractal SL, TP ladder and sizing are rebuilt from the current map and dYdX state. `DECENTRADER_INTRUSION_MAX_EXECUTION_DELAY_HOURS` and `DECENTRADER_INTRUSION_MAX_PRICE_DRIFT_PCT` bound The Delay before a live order can be placed. Leave the filter `false` to keep the original immediate intrusion-detection setup. The map also has a local `Candle on/off` toggle for replay comparison.
+Set `DECENTRADER_INTRUSION_CANDLE_FILTER_ENABLED=true` to gate BTC, ETH and INJ auto-trades behind an all-closed-candles confirmation. Reviews use matching Binance Futures 1H candles and, with `DECENTRADER_INTRUSION_VOLUME_DELTA_ENABLED=true`, every reviewed candle must also have same-direction Binance taker quote-volume delta (taker-buy quote volume minus taker-sell quote volume). Raw and FILTERED intrusion emails are now suppressed by the entry-only policy, even if legacy mail envs are true; their would-be send time still fixes the internal end of The Delay window. BTC Public V2 native Spot intrusion history continues without informational mail. A right-edge intrusion requires every fully closed candle before that cutoff, plus every corresponding delta, to be red; a left-edge intrusion requires all of them to be green. At least one fully closed candle is required, an open candle at the cutoff is excluded, and one mismatching candle or delta fails the filter. Missing authoritative candle or delta data keeps the alert in a pending review queue; it does not silently fall back to another feed. The Binance reader paginates from the oldest available map frame and caches the result, so replay/backtest coverage is no longer limited to the latest 1,000 hours and includes dates before 2 June when present in the map. The Delay table exposes the reviewed sequences for verification. Existing stored Delay/DOM history is retained as-is. When a delayed review passes, the historical frame proves the signal only: entry, gap, fractal SL, TP ladder and sizing are rebuilt from the current map and dYdX state. `DECENTRADER_INTRUSION_MAX_EXECUTION_DELAY_HOURS` and `DECENTRADER_INTRUSION_MAX_PRICE_DRIFT_PCT` bound The Delay before a live order can be placed. Leave the filter `false` to keep the original immediate intrusion-detection setup. The map also has a local `Candle on/off` toggle for replay comparison.
 
 With `DECENTRADER_DELAY_CG_REVIEW_ENABLED=true`, The Delay also snapshots CoinGlass whale/orderbook levels of at least `DECENTRADER_DELAY_CG_MIN_USD` inside the gap. The execution log compares first-observed and pre-entry levels, then classifies persistent/new/removed levels as directional support, forward friction or other. This is logged as entry context and does not hard-block a trade by itself because visible whale orders can move or disappear.
 
@@ -160,9 +158,9 @@ DECENTRALIZED_DOM_HISTORY_DIR=/app/data/decentralized-dom
 
 Raw status and replay-window data are available from `GET /research/dom-collector/status` and `GET /research/dom-collector/history?from=<ISO>&to=<ISO>`.
 
-The pair tabs expose separate reconstructions of the Decentrader-style histogram for BTC/USD, ETH/USD, INJ/USD, SOL/USD, Gold and Silver without stacking maps vertically. BTC retains a compact Decentrader/Public V2 source selector. The crypto V2 maps use free Binance Spot `BTCUSDT`, `ETHUSDT`, `INJUSDT` and `SOLUSDT` 1H OHLC data; Gold and Silver use Binance Futures `XAUUSDT` and `XAGUSDT`. Every closed hour creates six 3x, 5x and 10x long/short cohorts from OHLC4 with the reconstructed fixed multipliers, rounded to $100 for BTC, $5 for ETH and Gold, $0.01 for INJ and $0.10 for SOL and Silver. Later candle lows/highs remove crossed cohorts and only the latest 8,760 birth hours remain active. Histogram height is therefore a relative count of still-active hourly cohorts, not USD volume, open interest or exact account inventory. Replay is causal and never uses later candles to alter an earlier frame. The gap is the empty corridor between the nearest active rounded levels below and above price. Every V2 market has a separate persistent history store.
+The V2 tabs use Binance Spot USDT hourly candles for BTC, ETH, INJ, WLD, CRV, ARB, ZEC, DOGE and PEPE. BTC retains the Decentrader/Public V2 source selector. Each closed hour creates six long/short cohorts, rounded with the configured market price step. Later candle lows/highs remove crossed cohorts and only the latest 8,760 birth hours remain active. Histogram height is therefore a relative count of still-active hourly cohorts, not USD volume, open interest or exact account inventory. Replay is causal and never uses later candles to alter an earlier frame. The gap is the empty corridor between the nearest active rounded levels below and above price. Every V2 market has a separate persistent history store.
 
-BTC V2 monitors its own new or expanded cohorts inside the previous clean gap and persists native Spot intrusion history without informational mail. Its entry route is selected by `BTC_ENTRY_MODE` (manual, purple, green or off); it is not permanently observe-only. A one-minute freshness check only rebuilds the BTC replica when a new closed Binance hour exists, so it does not repeatedly rebuild the full historical model. ETH, INJ, SOL, Gold and Silver V2 can independently manage `ETH-USD`, `INJ-USD`, `SOL-USD`, `PAXG-USD` and `XAG-USD` dYdX positions alongside BTC; filtered intrusion mail is suppressed. SOL uses Binance Spot `SOLUSDT` for the causal map, Binance Futures `SOLUSDT` for Delay candle/delta confirmation and dYdX `SOL-USD` for execution. Gold uses Binance Futures `XAUUSDT` for the causal map and Delay candle/delta filter, with `PAXGUSDT` confirmation and dYdX `PAXG-USD` execution. Silver uses Binance Futures `XAGUSDT` with dYdX `XAG-USD` execution. The tradable pair monitors inherit the existing `DECENTRADER_*` risk and protective execution settings. Legacy Delay confirmation uses authoritative Binance USD-M Futures candle colors and signed taker quote-volume delta; this is not the BTC Public V2 manual/purple entry source. Legacy map TP selection uses the opposite gap edge and matching histogram with available CoinGlass and Fibonacci confluence, with at most `DECENTRADER_TP_MAX_LEVELS` targets. Purple entries instead have no TPs and use their documented body-open initial stop and fractal trailing. Each monitor stores separate signatures and managed-position state, so pairs cannot suppress one another. ETH/SOL purple switches remain independent of BTC; other pair settings are unchanged.
+BTC V2 monitors its own new or expanded cohorts inside the previous clean gap and persists native Spot intrusion history without informational mail. Its entry route is selected by `BTC_ENTRY_MODE` (manual, purple, green or off); it is not permanently observe-only. A one-minute freshness check only rebuilds the BTC replica when a new closed Binance hour exists, so it does not repeatedly rebuild the full historical model. The tradable pair monitors inherit the existing `DECENTRADER_*` risk and protective execution settings. Legacy Delay confirmation uses authoritative Binance USD-M Futures candle colors and signed taker quote-volume delta; this is not the BTC Public V2 manual/purple entry source. Legacy map TP selection uses the opposite gap edge and matching histogram with available CoinGlass and Fibonacci confluence, with at most `DECENTRADER_TP_MAX_LEVELS` targets. Purple entries instead have no TPs and use their documented body-open initial stop and fractal trailing. Each monitor stores separate signatures and managed-position state, so pairs cannot suppress one another. ETH purple switches remain independent of BTC; other pair settings are unchanged.
 
 ```text
 OPEN_LIQUIDITY_V2_ENABLED=true
@@ -171,26 +169,18 @@ OPEN_LIQUIDITY_V2_BTC_INTRUSION_POLL_MINUTES=1
 OPEN_LIQUIDITY_V2_BTC_INTRUSION_STATE_FILE=/app/data/open-liquidity-v2-btc-intrusion-state.json
 OPEN_LIQUIDITY_V2_ETH_ENABLED=true
 OPEN_LIQUIDITY_V2_INJ_ENABLED=true
-OPEN_LIQUIDITY_V2_SOL_ENABLED=true
 OPEN_LIQUIDITY_V2_WLD_ENABLED=true
-OPEN_LIQUIDITY_V2_IMX_ENABLED=true
 OPEN_LIQUIDITY_V2_CRV_ENABLED=true
 OPEN_LIQUIDITY_V2_ARB_ENABLED=true
 OPEN_LIQUIDITY_V2_ZEC_ENABLED=true
-OPEN_LIQUIDITY_V2_GOLD_ENABLED=true
-OPEN_LIQUIDITY_V2_SILVER_ENABLED=true
 OPEN_LIQUIDITY_V2_POLL_MINUTES=60
 OPEN_LIQUIDITY_V2_HISTORY_DIR=/app/data/open-liquidity-v2
 OPEN_LIQUIDITY_V2_ETH_HISTORY_DIR=/app/data/open-liquidity-v2-eth
 OPEN_LIQUIDITY_V2_INJ_HISTORY_DIR=/app/data/open-liquidity-v2-inj
-OPEN_LIQUIDITY_V2_SOL_HISTORY_DIR=/app/data/open-liquidity-v2-sol
 OPEN_LIQUIDITY_V2_WLD_HISTORY_DIR=/app/data/open-liquidity-v2-wld
-OPEN_LIQUIDITY_V2_IMX_HISTORY_DIR=/app/data/open-liquidity-v2-imx
 OPEN_LIQUIDITY_V2_CRV_HISTORY_DIR=/app/data/open-liquidity-v2-crv
 OPEN_LIQUIDITY_V2_ARB_HISTORY_DIR=/app/data/open-liquidity-v2-arb
 OPEN_LIQUIDITY_V2_ZEC_HISTORY_DIR=/app/data/open-liquidity-v2-zec
-OPEN_LIQUIDITY_V2_GOLD_HISTORY_DIR=/app/data/open-liquidity-v2-gold
-OPEN_LIQUIDITY_V2_SILVER_HISTORY_DIR=/app/data/open-liquidity-v2-silver
 # Optional ETH-specific kill switches; when omitted, monitoring is on and
 # auto-trading inherits DECENTRADER_AUTO_TRADE_ENABLED.
 OPEN_LIQUIDITY_V2_ETH_INTRUSION_MONITOR_ENABLED=true
@@ -200,28 +190,13 @@ OPEN_LIQUIDITY_V2_INJ_INTRUSION_MONITOR_ENABLED=true
 # Explicit live-order opt-in for the new market.
 OPEN_LIQUIDITY_V2_INJ_AUTO_TRADE_ENABLED=false
 OPEN_LIQUIDITY_V2_INJ_TRADE_STATE_FILE=/app/data/open-liquidity-v2-inj-trade-state.json
-OPEN_LIQUIDITY_V2_SOL_INTRUSION_MONITOR_ENABLED=true
-# Explicit live-order opt-in for dYdX SOL-USD.
-OPEN_LIQUIDITY_V2_SOL_AUTO_TRADE_ENABLED=false
-OPEN_LIQUIDITY_V2_SOL_TRADE_STATE_FILE=/app/data/open-liquidity-v2-sol-trade-state.json
-OPEN_LIQUIDITY_V2_SOL_TP1_EDGE_FRONT_RUN_USD=0.10
 OPEN_LIQUIDITY_V2_ZEC_INTRUSION_MONITOR_ENABLED=true
 # Explicit live-order opt-in for dYdX ZEC-USD.
 OPEN_LIQUIDITY_V2_ZEC_AUTO_TRADE_ENABLED=false
 OPEN_LIQUIDITY_V2_ZEC_TRADE_STATE_FILE=/app/data/open-liquidity-v2-zec-trade-state.json
-OPEN_LIQUIDITY_V2_GOLD_INTRUSION_MONITOR_ENABLED=true
-# Explicit live-order opt-in for dYdX PAXG-USD.
-OPEN_LIQUIDITY_V2_GOLD_AUTO_TRADE_ENABLED=false
-OPEN_LIQUIDITY_V2_GOLD_TRADE_STATE_FILE=/app/data/open-liquidity-v2-gold-intrusion-state.json
-OPEN_LIQUIDITY_V2_SILVER_INTRUSION_MONITOR_ENABLED=true
-# When omitted, Silver inherits DECENTRADER_AUTO_TRADE_ENABLED. Set false for
-# an independent Silver kill switch without stopping the other markets.
-OPEN_LIQUIDITY_V2_SILVER_AUTO_TRADE_ENABLED=true
-OPEN_LIQUIDITY_V2_SILVER_TRADE_STATE_FILE=/app/data/open-liquidity-v2-silver-intrusion-state.json
-OPEN_LIQUIDITY_V2_SILVER_TP1_EDGE_FRONT_RUN_USD=0.10
 ```
 
-The old V2 price-step, minimum-cluster and gap-cleanliness variables are no longer used. The V2 payload and collector status accept `market=BTC-USD`, `ETH-USD`, `INJ-USD`, `SOL-USD`, `ZEC-USD`, `PAXG-USD` or `XAG-USD`. All collectors infer separate persistent directories from `DECENTRALIZED_DOM_HISTORY_DIR`, so explicit paths are optional when the existing Render disk is mounted at `/app/data`.
+The old V2 price-step, minimum-cluster and gap-cleanliness variables are no longer used. The V2 payload and collector status use the dashboard market identifier (for example BTC-USD). All collectors infer separate persistent directories from `DECENTRALIZED_DOM_HISTORY_DIR`, so explicit paths are optional when the existing Render disk is mounted at `/app/data`.
 
 ```text
 COINGLASS_WHALE_LEVELS_ENABLED=true
@@ -244,21 +219,15 @@ COINGLASS_WHALE_INJ_SYMBOL=Binance_INJUSDT
 COINGLASS_WHALE_INJ_LEVEL_MIN_USD=250000
 COINGLASS_WHALE_INJ_LEVEL_STRONG_USD=1000000
 COINGLASS_WHALE_INJ_HISTORY_FILE=/app/data/coinglass-whale-history-inj.json
-COINGLASS_WHALE_SOL_ENABLED=true
-COINGLASS_WHALE_SOL_SYMBOL=Binance_SOLUSDT
-COINGLASS_WHALE_SOL_LEVEL_MIN_USD=1000000
-COINGLASS_WHALE_SOL_LEVEL_STRONG_USD=5000000
-COINGLASS_WHALE_SOL_HISTORY_FILE=/app/data/coinglass-whale-history-sol.json
 COINGLASS_TP_CONFLUENCE_ENABLED=true
 COINGLASS_TP_CONFLUENCE_MIN_USD=10000000
 COINGLASS_TP_CONFLUENCE_MAX_DISTANCE_USD=200
 COINGLASS_TP_CONFLUENCE_ETH_MAX_DISTANCE_USD=15
 COINGLASS_TP_CONFLUENCE_INJ_MAX_DISTANCE_USD=0.05
-COINGLASS_TP_CONFLUENCE_SOL_MAX_DISTANCE_USD=1
 COINGLASS_TP_CONFLUENCE_LONG_DURATION_HOURS=336
 ```
 
-The ETH/INJ/SOL-specific variables are optional. Omitted history paths become `-eth`, `-inj` and `-sol` siblings beside `COINGLASS_WHALE_HISTORY_FILE`, keeping all assets on the same persistent disk without sharing records. A CoinGlass timeout preserves the last cached snapshot and never blocks alerts, sizing or protective orders.
+The ETH/INJ-specific variables are optional. Omitted history paths become `-eth` and `-inj` siblings beside `COINGLASS_WHALE_HISTORY_FILE`, keeping all assets on the same persistent disk without sharing records. A CoinGlass timeout preserves the last cached snapshot and never blocks alerts, sizing or protective orders.
 
 The map also includes an experimental dYdX RSI study layer for gap intrusions. It fetches 4H and 1D BTC-USD candles from the dYdX indexer, calculates RSI locally, and annotates replay frames when RSI14 is near the configured 50-zone or freshly crosses 50. The master scanner is Daily-only: when Daily RSI enters the configured master zone, the first configured number of future gap-intrusion histogram bars are armed as fertile. Those fertile slots stay armed even after Daily RSI leaves the zone; leaving the zone updates the RSI-zone state but does not send mail under the entry-only policy. After the configured number of fertile histos has been used, or when price touches the armed clean-gap edge/TP1 edge first, the scanner is disarmed until Daily RSI touches the master zone again. Set `DECENTRADER_MASTER_RSI_SCANNER_ENABLED=false` to disable and reset only the Daily master scanner while retaining the RSI study data and normal intrusion flow.
 

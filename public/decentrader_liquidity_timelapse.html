@@ -1241,16 +1241,12 @@
           <a class="map-nav-tab" id="pairTabBtc" href="/decentrader/map">BTC</a>
           <a class="map-nav-tab" id="pairTabEth" href="/decentrader/map?source=open-v2-eth">ETH</a>
           <a class="map-nav-tab" id="pairTabInj" href="/decentrader/map?source=open-v2-inj">INJ</a>
-          <a class="map-nav-tab" id="pairTabSol" href="/decentrader/map?source=open-v2-sol">SOL</a>
           <a class="map-nav-tab" id="pairTabZec" href="/decentrader/map?source=open-v2-zec">ZEC</a>
           <a class="map-nav-tab" id="pairTabWld" href="/decentrader/map?source=open-v2-wld">WLD</a>
-          <a class="map-nav-tab" id="pairTabImx" href="/decentrader/map?source=open-v2-imx">IMX</a>
           <a class="map-nav-tab" id="pairTabCrv" href="/decentrader/map?source=open-v2-crv">CRV</a>
           <a class="map-nav-tab" id="pairTabArb" href="/decentrader/map?source=open-v2-arb">ARB</a>
           <a class="map-nav-tab" id="pairTabDoge" href="/decentrader/map?source=open-v2-doge">DOGE</a>
           <a class="map-nav-tab" id="pairTabPepe" href="/decentrader/map?source=open-v2-pepe">PEPE</a>
-          <a class="map-nav-tab" id="pairTabGold" href="/decentrader/map?source=open-v2-gold">Gold</a>
-          <a class="map-nav-tab" id="pairTabSilver" href="/decentrader/map?source=open-v2-silver">Silver</a>
         </nav>
       </div>
       <nav class="map-source-tabs" id="btcSourceTabs" aria-label="BTC data source">
@@ -1356,11 +1352,6 @@
       <div class="gap-card gap-alert-card">
         <div class="gap-label">Gap alert</div>
         <div class="gap-alert" id="gapAlert">No intrusions</div>
-      </div>
-      <div class="gap-card" id="goldBasisCard" hidden>
-        <div class="gap-label">XAU / PAXG confirmation</div>
-        <div class="gap-value" id="goldBasisValue">-</div>
-        <div class="gap-status" id="goldBasisStatus">Waiting for aligned futures candles</div>
       </div>
       <div class="gap-card rsi-study-card" id="rsiStudyCard">
         <div class="gap-label">4H/D RSI study</div>
@@ -1892,22 +1883,18 @@
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');
-    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe', 'open-v2-gold', 'open-v2-silver']);
+    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-zec', 'open-v2-wld', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe']);
     const activeSource = openV2Sources.has(requestedSource) ? requestedSource : 'decentrader';
     const isOpenStudy = activeSource !== 'decentrader';
     const isOpenV2 = openV2Sources.has(activeSource);
-    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe'].includes(activeSource);
+    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-zec', 'open-v2-wld', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe'].includes(activeSource);
     const openV2Asset = isOpenV2 && activeSource !== 'open-v2' ? activeSource.slice('open-v2-'.length).toUpperCase() : 'BTC';
-    const hasCompactPriceView = isOpenV2 && ['INJ', 'SOL', 'ZEC', 'WLD', 'IMX', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
-    const hasFinePriceView = isOpenV2 && ['WLD', 'IMX', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const hasCompactPriceView = isOpenV2 && ['INJ', 'ZEC', 'WLD', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const hasFinePriceView = isOpenV2 && ['WLD', 'CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset);
     const hasIntrusionHistory = activeSource === 'decentrader' || isOpenV2;
     const zoneOnly = ['DOGE', 'PEPE'].includes(openV2Asset);
     const hasLiveTradePlan = !zoneOnly && activeSource !== 'open-v2';
-    const openV2Market = openV2Asset === 'GOLD'
-      ? 'PAXG-USD'
-      : openV2Asset === 'SILVER'
-        ? 'XAG-USD'
-        : `${openV2Asset}-USD`;
+    const openV2Market = `${openV2Asset}-USD`;
     const isEmbedded = queryParams.get('embedded') === '1';
     const CLOUD_DECENTRADER_DATA_URL = ['127.0.0.1', 'localhost'].includes(window.location.hostname)
       ? 'https://arons-tradingview-alert-connector.onrender.com/decentrader/liquidity-timelapse'
@@ -1961,16 +1948,12 @@
     const pairTabBtc = document.getElementById('pairTabBtc');
     const pairTabEth = document.getElementById('pairTabEth');
     const pairTabInj = document.getElementById('pairTabInj');
-    const pairTabSol = document.getElementById('pairTabSol');
     const pairTabZec = document.getElementById('pairTabZec');
     const pairTabWld = document.getElementById('pairTabWld');
-    const pairTabImx = document.getElementById('pairTabImx');
     const pairTabCrv = document.getElementById('pairTabCrv');
     const pairTabArb = document.getElementById('pairTabArb');
     const pairTabDoge = document.getElementById('pairTabDoge');
     const pairTabPepe = document.getElementById('pairTabPepe');
-    const pairTabGold = document.getElementById('pairTabGold');
-    const pairTabSilver = document.getElementById('pairTabSilver');
     const btcSourceTabs = document.getElementById('btcSourceTabs');
     const sourceTabDecentrader = document.getElementById('sourceTabDecentrader');
     const sourceTabOpenV2 = document.getElementById('sourceTabOpenV2');
@@ -1983,9 +1966,6 @@
     const gapRight = document.getElementById('gapRight');
     const liveStatus = document.getElementById('liveStatus');
     const gapAlert = document.getElementById('gapAlert');
-    const goldBasisCard = document.getElementById('goldBasisCard');
-    const goldBasisValue = document.getElementById('goldBasisValue');
-    const goldBasisStatus = document.getElementById('goldBasisStatus');
     const whaleStudyPanel = document.getElementById('whaleStudyPanel');
     const whaleStudyStatus = document.getElementById('whaleStudyStatus');
     const whaleInsideValue = document.getElementById('whaleInsideValue');
@@ -2115,29 +2095,21 @@
     pairTabBtc?.classList.toggle('is-active', activePair === 'BTC');
     pairTabEth?.classList.toggle('is-active', activePair === 'ETH');
     pairTabInj?.classList.toggle('is-active', activePair === 'INJ');
-    pairTabSol?.classList.toggle('is-active', activePair === 'SOL');
     pairTabZec?.classList.toggle('is-active', activePair === 'ZEC');
     pairTabWld?.classList.toggle('is-active', activePair === 'WLD');
-    pairTabImx?.classList.toggle('is-active', activePair === 'IMX');
     pairTabCrv?.classList.toggle('is-active', activePair === 'CRV');
     pairTabArb?.classList.toggle('is-active', activePair === 'ARB');
     pairTabDoge?.classList.toggle('is-active', activePair === 'DOGE');
     pairTabPepe?.classList.toggle('is-active', activePair === 'PEPE');
-    pairTabGold?.classList.toggle('is-active', activePair === 'GOLD');
-    pairTabSilver?.classList.toggle('is-active', activePair === 'SILVER');
     pairTabBtc?.setAttribute('aria-current', activePair === 'BTC' ? 'page' : 'false');
     pairTabEth?.setAttribute('aria-current', activePair === 'ETH' ? 'page' : 'false');
     pairTabInj?.setAttribute('aria-current', activePair === 'INJ' ? 'page' : 'false');
-    pairTabSol?.setAttribute('aria-current', activePair === 'SOL' ? 'page' : 'false');
     pairTabZec?.setAttribute('aria-current', activePair === 'ZEC' ? 'page' : 'false');
     pairTabWld?.setAttribute('aria-current', activePair === 'WLD' ? 'page' : 'false');
-    pairTabImx?.setAttribute('aria-current', activePair === 'IMX' ? 'page' : 'false');
     pairTabCrv?.setAttribute('aria-current', activePair === 'CRV' ? 'page' : 'false');
     pairTabArb?.setAttribute('aria-current', activePair === 'ARB' ? 'page' : 'false');
     pairTabDoge?.setAttribute('aria-current', activePair === 'DOGE' ? 'page' : 'false');
     pairTabPepe?.setAttribute('aria-current', activePair === 'PEPE' ? 'page' : 'false');
-    pairTabGold?.setAttribute('aria-current', activePair === 'GOLD' ? 'page' : 'false');
-    pairTabSilver?.setAttribute('aria-current', activePair === 'SILVER' ? 'page' : 'false');
     if (btcSourceTabs) btcSourceTabs.hidden = activePair !== 'BTC';
     const manualOverrideMarket = isOpenV2 ? openV2Market : 'BTC-USD';
     if (manualOverrideCard) manualOverrideCard.hidden = zoneOnly;
@@ -2151,11 +2123,7 @@
     sourceTabOpenV2?.classList.toggle('is-active', activeSource === 'open-v2');
 
     if (isOpenStudy) {
-      const studyTitle = openV2Asset === 'GOLD'
-        ? 'Gold/USD XAU + PAXG Liquidity Research'
-        : openV2Asset === 'SILVER'
-          ? 'Silver/USD XAG Liquidity Research'
-          : `${openV2Asset}/USD Public Perp Liquidity V2`;
+      const studyTitle = `${openV2Asset}/USD Public Perp Liquidity V2`;
       pageTitle.textContent = studyTitle + (zoneOnly ? ' | Zone-status onbekend' : '');
       if (zoneOnly) {
         fetch('/open-liquidity/v2/status?market=' + openV2Market, { cache: 'no-store' }).then(r => r.json()).then(status => {
@@ -2173,7 +2141,7 @@
 
     function money(value) {
       if (!Number.isFinite(Number(value))) return '-';
-      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'ZEC'].includes(openV2Asset) ? 2 : 0;
       return '$' + Number(value).toLocaleString('en-US', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -2183,7 +2151,7 @@
     function priceLevel(value) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed)) return '-';
-      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : 6) : hasFinePriceView ? 4 : ['INJ', 'ZEC'].includes(openV2Asset) ? 2 : 0;
       return parsed.toLocaleString('nl-NL', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -4484,23 +4452,15 @@
       if (Number.isFinite(configured) && configured > 0) return configured;
       if (isOpenV2 && openV2Asset === 'INJ') return 0.01;
       if (isOpenV2 && openV2Asset === 'WLD') return 0.005;
-      if (isOpenV2 && openV2Asset === 'IMX') return 0.002;
       if (isOpenV2 && openV2Asset === 'CRV') return 0.001;
       if (isOpenV2 && openV2Asset === 'ARB') return 0.002;
       if (isOpenV2 && openV2Asset === 'DOGE') return 0.0002;
       if (isOpenV2 && openV2Asset === 'PEPE') return 0.000000005;
-      if (isOpenV2 && openV2Asset === 'SOL') return 0.1;
       if (isOpenV2 && openV2Asset === 'ZEC') return 1;
-      if (isOpenV2 && openV2Asset === 'SILVER') return 0.1;
-      return isOpenV2 && (openV2Asset === 'ETH' || openV2Asset === 'GOLD') ? 5 : 50;
+      return isOpenV2 && openV2Asset === 'ETH' ? 5 : 50;
     }
 
     function tradeClusterStep(span) {
-      if (isOpenV2 && openV2Asset === 'IMX') {
-        if (span > 4) return 0.02;
-        if (span > 1) return 0.01;
-        return 0.002;
-      }
       if (isOpenV2 && ['CRV', 'ARB', 'DOGE', 'PEPE'].includes(openV2Asset)) {
         if (span > 4) return 0.02;
         if (span > 1) return 0.01;
@@ -4516,12 +4476,6 @@
         if (span > 5) return 0.05;
         return 0.01;
       }
-      if (isOpenV2 && openV2Asset === 'SOL') {
-        if (span > 500) return 5;
-        if (span > 200) return 2;
-        if (span > 50) return 1;
-        return 0.1;
-      }
       if (isOpenV2 && openV2Asset === 'ZEC') {
         if (span > 3000) return 50;
         if (span > 1200) return 25;
@@ -4529,8 +4483,7 @@
         if (span > 200) return 5;
         return 1;
       }
-      if (isOpenV2 && openV2Asset === 'SILVER') return 0.1;
-      if (isOpenV2 && (openV2Asset === 'ETH' || openV2Asset === 'GOLD')) {
+      if (isOpenV2 && openV2Asset === 'ETH') {
         if (span > 6000) return 100;
         if (span > 3000) return 50;
         if (span > 1200) return 25;
@@ -5357,39 +5310,8 @@
       return `held +${Math.max(0, reactionPct).toFixed(1)}%`;
     }
 
-    function updateGoldConfirmation(frame) {
-      if (!goldBasisCard) return;
-      goldBasisCard.hidden = openV2Asset !== 'GOLD';
-      if (openV2Asset !== 'GOLD') return;
-
-      const confirmation = frame?.goldConfirmation;
-      const summary = payload?.goldConfirmation;
-      if (!confirmation) {
-        goldBasisValue.textContent = '-';
-        goldBasisStatus.textContent = 'No aligned PAXGUSDT candle for this replay frame';
-        return;
-      }
-
-      const basisUsd = Number(confirmation.basisUsd);
-      const basisPct = Number(confirmation.basisPct);
-      const sign = basisUsd >= 0 ? '+' : '';
-      goldBasisValue.textContent = `${sign}${money(basisUsd)} (${sign}${basisPct.toFixed(3)}%)`;
-      goldBasisStatus.textContent = [
-        `XAU ${priceLevel(frame.price)}`,
-        `PAXG ${priceLevel(confirmation.price)}`,
-        confirmation.directionMatch ? '1H direction agrees' : '1H direction diverges',
-        Number.isFinite(Number(summary?.directionAgreementPct))
-          ? `${Number(summary.directionAgreementPct).toFixed(1)}% agreement / ${Number(summary.alignedHours || 0).toLocaleString('en-US')}h`
-          : ''
-      ].filter(Boolean).join(' | ');
-    }
-
     function updateWhaleStudy(frameIndex, frame, visualGap) {
       if (!whaleStudyPanel) return;
-      if (openV2Asset === 'GOLD') {
-        whaleStudyPanel.hidden = true;
-        return;
-      }
       whaleStudyPanel.hidden = false;
       const observation = getCoinGlassWhaleObservation(frame);
       if (!observation) {
@@ -5556,7 +5478,7 @@
       const replicaGap = isOpenV2 && payload?.quality?.decentraderFormulaParity;
       const gapPrefix = isOpenV2
         ? replicaGap
-          ? `${openV2Asset === 'GOLD' ? 'Binance XAU Futures' : openV2Asset === 'SILVER' ? 'Binance XAG Futures' : 'Binance Spot'} replica | `
+          ? 'Binance Spot replica | '
           : `${gap.status === 'confirmed' ? 'Confirmed' : 'Candidate'} | confidence ${Math.round(Number(gap.confidence || 0) * 100)}% | `
         : '';
       const qualityText = isOpenV2
@@ -6216,7 +6138,6 @@
       meta.textContent = `${sourceName} | ${nlTime(payload.frames[0].t)} NL to ${nlTime(payload.frames[payload.frames.length - 1].t)} NL | ${sourceEventCount.toLocaleString('en-US')} zone events`;
       syncJumpTimeInput(frame);
       updateGapMonitor(frame, displayGap, intrusion, rsiSignal, candleReview);
-      updateGoldConfirmation(frame);
       try {
         updateDelayHistory();
         updateIntrusionDomStudy();

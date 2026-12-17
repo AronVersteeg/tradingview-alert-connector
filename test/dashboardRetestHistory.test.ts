@@ -5,8 +5,8 @@ import type { PurpleLineMarket } from '../src/services/purpleLineSetup';
 const HOUR = 3_600_000;
 const modes = ['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus'] as const;
 const earliestMonth: Record<PurpleLineMarket, string> = {
-  'BTC-USD': '2023-11', 'ETH-USD': '2023-11', 'SOL-USD': '2023-11', 'WLD-USD': '2023-12',
-  'ARB-USD': '2023-11', 'CRV-USD': '2023-12', 'INJ-USD': '2024-03', 'IMX-USD': '2024-03', 'ZEC-USD': '2024-11'
+  'BTC-USD': '2023-11', 'ETH-USD': '2023-11', 'PEPE-USD': '2023-11', 'WLD-USD': '2023-12',
+  'ARB-USD': '2023-11', 'CRV-USD': '2023-12', 'INJ-USD': '2024-03', 'DOGE-USD': '2023-12', 'ZEC-USD': '2024-11'
 };
 
 test.each(Object.entries(earliestMonth))('%s uses aligned Binance signals and dYdX candles in all five archived retests', (key, month) => {

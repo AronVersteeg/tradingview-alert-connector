@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { retiredInstrument } = require('../src/services/retiredInstrument');
 const { projectReplicaIntrusionsForResearch } = require('../src/services/openLiquidityV2Replica');
 const { buildDailyFractalHistory } = require('../src/services/binanceDailyFractalHistory');
 const { dydxHourlyCandlesToFractalRows } = require('../src/services/decentraderGapMonitor');
@@ -7,7 +8,7 @@ const { simulateGreenRetest } = require('../src/research/greenRetest');
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const WARM = 8760, MAX_DAILY_DAYS = 999, MAX_HOURLY = 999;
-const PRODUCTION_STEPS = { BTC: 100, ETH: 5, SOL: 0.1, INJ: 0.01, ZEC: 1, WLD: 0.005, IMX: 0.002, CRV: 0.001, ARB: 0.002 };
+const PRODUCTION_STEPS = { BTC: 100, ETH: 5, INJ: 0.01, ZEC: 1, WLD: 0.005, CRV: 0.001, ARB: 0.002 };
 const VERIFIED_LISTING = { TAO: Date.UTC(2024, 3, 11, 12), HYPE: Date.UTC(2026, 8, 24, 11), WLD: Date.UTC(2023, 6, 24, 9) };
 const MAINTENANCE = Date.UTC(2023, 2, 24, 12);
 const iso = at => new Date(at).toISOString();
@@ -127,6 +128,7 @@ function main(asset, dir, research, { includeIntrusionDaily = false } = {}) {
 }
 
 function replaySource(asset, raw, research, { includeIntrusionDaily = false } = {}) {
+  if ([asset, raw.asset, raw.ticker, raw.symbol].some(retiredInstrument)) throw new Error('Retired Decentrader market.');
   if (raw.unavailable) return { asset, unavailable: raw.unavailable };
   const { ticker, symbol, start } = raw;
   const rows = dydxHourlyCandlesToFractalRows(raw.dydx.map(([startedAt, open, high, low, close, trades, orderbookMidPriceOpen, orderbookMidPriceClose]) =>
@@ -188,6 +190,7 @@ function replaySource(asset, raw, research, { includeIntrusionDaily = false } = 
 
 if (require.main === module) {
   const [asset, dir] = process.argv.slice(2);
+  if (retiredInstrument(asset)) throw new Error('Retired Decentrader market.');
   process.env.DECENTRADER_SL_MAX_DISTANCE_PCT = '0.3';
   let result;
   try { result = main(asset, dir); }

@@ -6,7 +6,6 @@ import { ReplicaGapArchive } from './replicaGapArchive';
 import { liquidityObservationArchive, archiveSourceCandles } from './liquidityObservationArchive';
 
 const BINANCE_SPOT_URL = 'https://api.binance.com/api/v3/klines';
-const BINANCE_FUTURES_URL = 'https://fapi.binance.com/fapi/v1/klines';
 const HOUR_MS = 3_600_000;
 const COHORT_WINDOW_HOURS = 8_760;
 const FRAME_LIMIT = 500;
@@ -37,21 +36,18 @@ function memoryUsageMb(): { rss: number; heapUsed: number; heapTotal: number } {
   };
 }
 
-type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'SOL-USD' | 'ZEC-USD' | 'WLD-USD' | 'IMX-USD' | 'CRV-USD' | 'ARB-USD' | 'DOGE-USD' | 'PEPE-USD' | 'PAXG-USD' | 'XAG-USD';
-type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT' | 'XAUUSDT' | 'PAXGUSDT' | 'XAGUSDT';
-type ReplicaVenue = 'spot' | 'futures';
+type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'ZEC-USD' | 'WLD-USD' | 'CRV-USD' | 'ARB-USD' | 'DOGE-USD' | 'PEPE-USD';
+type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
 
 type ReplicaMarketConfig = {
   market: ReplicaMarket;
   symbol: ReplicaSymbol;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'ZEC' | 'WLD' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE';
   modelVersion: string;
   priceStepUsd: number;
   historyDirectoryName: string;
   historyEnv?: string;
   enabledEnv?: string;
-  venue?: ReplicaVenue;
-  confirmationSymbol?: ReplicaSymbol;
   minimumSourceHours?: number;
 };
 
@@ -99,16 +95,6 @@ const WLD_CONFIG: ReplicaMarketConfig = {
   enabledEnv: 'OPEN_LIQUIDITY_V2_WLD_ENABLED'
 };
 
-const IMX_CONFIG: ReplicaMarketConfig = {
-  market: 'IMX-USD',
-  symbol: 'IMXUSDT',
-  asset: 'IMX',
-  modelVersion: 'binance-spot-imx-liquidation-cohorts-v2.1',
-  priceStepUsd: 0.002,
-  historyDirectoryName: 'open-liquidity-v2-imx',
-  historyEnv: 'OPEN_LIQUIDITY_V2_IMX_HISTORY_DIR',
-  enabledEnv: 'OPEN_LIQUIDITY_V2_IMX_ENABLED'
-};
 const CRV_CONFIG: ReplicaMarketConfig = {
   market: 'CRV-USD',
   symbol: 'CRVUSDT',
@@ -130,17 +116,6 @@ const ARB_CONFIG: ReplicaMarketConfig = {
   enabledEnv: 'OPEN_LIQUIDITY_V2_ARB_ENABLED'
 };
 
-const SOL_CONFIG: ReplicaMarketConfig = {
-  market: 'SOL-USD',
-  symbol: 'SOLUSDT',
-  asset: 'SOL',
-  modelVersion: 'binance-spot-sol-liquidation-cohorts-v2.1',
-  priceStepUsd: 0.1,
-  historyDirectoryName: 'open-liquidity-v2-sol',
-  historyEnv: 'OPEN_LIQUIDITY_V2_SOL_HISTORY_DIR',
-  enabledEnv: 'OPEN_LIQUIDITY_V2_SOL_ENABLED'
-};
-
 const ZEC_CONFIG: ReplicaMarketConfig = {
   market: 'ZEC-USD',
   symbol: 'ZECUSDT',
@@ -150,37 +125,6 @@ const ZEC_CONFIG: ReplicaMarketConfig = {
   historyDirectoryName: 'open-liquidity-v2-zec',
   historyEnv: 'OPEN_LIQUIDITY_V2_ZEC_HISTORY_DIR',
   enabledEnv: 'OPEN_LIQUIDITY_V2_ZEC_ENABLED'
-};
-
-const GOLD_CONFIG: ReplicaMarketConfig = {
-  market: 'PAXG-USD',
-  symbol: 'XAUUSDT',
-  asset: 'GOLD',
-  modelVersion: 'binance-futures-xau-liquidation-cohorts-v2.1',
-  priceStepUsd: 5,
-  historyDirectoryName: 'open-liquidity-v2-gold',
-  historyEnv: 'OPEN_LIQUIDITY_V2_GOLD_HISTORY_DIR',
-  enabledEnv: 'OPEN_LIQUIDITY_V2_GOLD_ENABLED',
-  venue: 'futures',
-  confirmationSymbol: 'PAXGUSDT',
-  // XAUUSDT started trading in December 2025, so a full 8,760-hour
-  // bootstrap cannot exist yet. The rolling model uses every available hour.
-  minimumSourceHours: 720
-};
-
-const SILVER_CONFIG: ReplicaMarketConfig = {
-  market: 'XAG-USD',
-  symbol: 'XAGUSDT',
-  asset: 'SILVER',
-  modelVersion: 'binance-futures-xag-liquidation-cohorts-v2.1',
-  priceStepUsd: 0.1,
-  historyDirectoryName: 'open-liquidity-v2-silver',
-  historyEnv: 'OPEN_LIQUIDITY_V2_SILVER_HISTORY_DIR',
-  enabledEnv: 'OPEN_LIQUIDITY_V2_SILVER_ENABLED',
-  venue: 'futures',
-  // Binance XAGUSDT launched in January 2026. Use all available closed
-  // hourly candles while retaining the same rolling cohort mechanics.
-  minimumSourceHours: 720
 };
 
 type Side = 'L' | 'S';
@@ -791,67 +735,6 @@ export async function fetchBinanceSpotCandles(
   return fetchBinanceCandles(BINANCE_SPOT_URL, sourceHours, nowMs, symbol);
 }
 
-export async function fetchBinanceFuturesCandles(
-  sourceHours = COHORT_WINDOW_HOURS + FRAME_LIMIT + 24,
-  nowMs = Date.now(),
-  symbol: ReplicaSymbol = GOLD_CONFIG.symbol
-): Promise<SpotCandle[]> {
-  return fetchBinanceCandles(BINANCE_FUTURES_URL, sourceHours, nowMs, symbol);
-}
-
-export type GoldConfirmationSummary = {
-  primarySymbol: 'XAUUSDT';
-  confirmationSymbol: 'PAXGUSDT';
-  alignedHours: number;
-  directionAgreementPct: number;
-  latest: {
-    timestamp: string;
-    xauPrice: number;
-    paxgPrice: number;
-    basisUsd: number;
-    basisPct: number;
-    directionMatch: boolean;
-  };
-};
-
-export function summarizeGoldConfirmation(
-  primaryCandles: SpotCandle[],
-  confirmationCandles: SpotCandle[]
-): GoldConfirmationSummary | undefined {
-  const confirmationByTime = new Map(
-    confirmationCandles.map((candle) => [candle.timestampMs, candle])
-  );
-  const aligned = primaryCandles
-    .map((primary) => ({ primary, confirmation: confirmationByTime.get(primary.timestampMs) }))
-    .filter((pair): pair is { primary: SpotCandle; confirmation: SpotCandle } => Boolean(pair.confirmation));
-  if (!aligned.length) return undefined;
-
-  const directionMatches = aligned.filter(({ primary, confirmation }) =>
-    Math.sign(primary.close - primary.open) === Math.sign(confirmation.close - confirmation.open)
-  ).length;
-  const latest = aligned[aligned.length - 1];
-  const xauPrice = ohlc4(latest.primary);
-  const paxgPrice = ohlc4(latest.confirmation);
-  const basisUsd = paxgPrice - xauPrice;
-
-  return {
-    primarySymbol: 'XAUUSDT',
-    confirmationSymbol: 'PAXGUSDT',
-    alignedHours: aligned.length,
-    directionAgreementPct: rounded((directionMatches / aligned.length) * 100, 1),
-    latest: {
-      timestamp: new Date(latest.primary.timestampMs).toISOString(),
-      xauPrice: rounded(xauPrice, 4),
-      paxgPrice: rounded(paxgPrice, 4),
-      basisUsd: rounded(basisUsd, 4),
-      basisPct: rounded((basisUsd / xauPrice) * 100, 4),
-      directionMatch:
-        Math.sign(latest.primary.close - latest.primary.open) ===
-        Math.sign(latest.confirmation.close - latest.confirmation.open)
-    }
-  };
-}
-
 export class OpenLiquidityV2ReplicaCollector {
   private interval: NodeJS.Timeout | undefined;
   private initialTimer: NodeJS.Timeout | undefined;
@@ -869,10 +752,6 @@ export class OpenLiquidityV2ReplicaCollector {
   private lastErrorAt: string | undefined;
   private lastError: string | undefined;
   private sourceRows = 0;
-  private confirmationRows = 0;
-  private confirmationError: string | undefined;
-  private confirmationCandles = new Map<number, SpotCandle>();
-  private goldConfirmation: GoldConfirmationSummary | undefined;
   private payloadCache: { at: number; payload: any } | undefined;
   private payloadCacheTimer: NodeJS.Timeout | undefined;
   private readonly payloadCacheToken = Symbol('replica-payload-cache');
@@ -900,7 +779,7 @@ export class OpenLiquidityV2ReplicaCollector {
   observationArchive() {
     return liquidityObservationArchive(this.historyDirectory(), {
       market: this.config.market, symbol: this.config.symbol,
-      source: this.config.venue === 'futures' ? 'binance-futures' : 'binance-spot', modelVersion: this.config.modelVersion,
+      source: 'binance-spot', modelVersion: this.config.modelVersion,
       priceStepUsd: this.config.priceStepUsd, cohortWindowHours: COHORT_WINDOW_HOURS
     });
   }
@@ -911,7 +790,7 @@ export class OpenLiquidityV2ReplicaCollector {
 
   previewBtcSpotClose(candle: SpotCandle, now: number) {
     if (this.config.market !== BTC_CONFIG.market || this.config.symbol !== BTC_CONFIG.symbol ||
-        this.config.venue === 'futures' || this.sourceRows < COHORT_WINDOW_HOURS) return undefined;
+        this.sourceRows < COHORT_WINDOW_HOURS) return undefined;
     const preview = this.liveReplay?.previewNext(candle, now);
     if (!preview) return undefined;
     const { previousCandle, previous, next, zoneSeed } = preview;
@@ -1073,44 +952,17 @@ export class OpenLiquidityV2ReplicaCollector {
     try {
       const sourceHours = COHORT_WINDOW_HOURS + FRAME_LIMIT + 24;
       const nowMs = Date.now();
-      const fetchPrimary = this.config.venue === 'futures'
-        ? fetchBinanceFuturesCandles
-        : fetchBinanceSpotCandles;
-      const confirmationPromise: Promise<SpotCandle[]> = this.config.confirmationSymbol
-        ? fetchBinanceFuturesCandles(sourceHours, nowMs, this.config.confirmationSymbol)
-            .catch((error) => {
-              this.confirmationError = error instanceof Error ? error.message : String(error);
-              console.warn(`${this.config.asset} confirmation feed refresh failed; primary map will continue:`, {
-                symbol: this.config.confirmationSymbol,
-                error: this.confirmationError
-              });
-              return [] as SpotCandle[];
-            })
-        : Promise.resolve([] as SpotCandle[]);
-      const [candles, confirmationCandles] = await Promise.all([
-        fetchPrimary(sourceHours, nowMs, this.config.symbol),
-        confirmationPromise
-      ]);
+      const candles = await fetchBinanceSpotCandles(sourceHours, nowMs, this.config.symbol);
       const fetchedAt = Date.now();
       const minimumSourceHours = this.config.minimumSourceHours || COHORT_WINDOW_HOURS;
       if (candles.length < minimumSourceHours) {
-        const venueName = this.config.venue === 'futures' ? 'Futures' : 'Spot';
+        const venueName = 'Spot';
         throw new Error(
           `Only ${candles.length} Binance ${venueName} hours received; ${minimumSourceHours} required.`
         );
       }
       this.sourceRows = candles.length;
-      this.confirmationRows = confirmationCandles.length;
-      this.confirmationCandles = new Map(
-        confirmationCandles.map((candle) => [candle.timestampMs, candle])
-      );
-      this.goldConfirmation = this.config.asset === 'GOLD'
-        ? summarizeGoldConfirmation(candles, confirmationCandles)
-        : undefined;
-      if (confirmationCandles.length) this.confirmationError = undefined;
-      const sourceLabel = this.config.venue === 'futures'
-        ? `binance-futures-${this.config.symbol.toLowerCase()}`
-        : 'binance-spot';
+      const sourceLabel = 'binance-spot';
       const replayOptions = {
         frameLimit: FRAME_LIMIT,
         priceStepUsd: this.config.priceStepUsd,
@@ -1159,10 +1011,8 @@ export class OpenLiquidityV2ReplicaCollector {
         snapshots: this.snapshots.length,
         from: this.snapshots[0]?.effectiveAt,
         to: this.snapshots[this.snapshots.length - 1]?.effectiveAt,
-        source: `Binance ${this.config.venue === 'futures' ? 'Futures' : 'Spot'} ${this.config.symbol} 1H`,
+        source: `Binance ${'Spot'} ${this.config.symbol} 1H`,
         sourceRows: candles.length,
-        confirmationSymbol: this.config.confirmationSymbol,
-        confirmationRows: confirmationCandles.length,
         cohortWindowHours: COHORT_WINDOW_HOURS,
         timing: this.lastRefreshTiming,
         memoryMb: {
@@ -1179,7 +1029,7 @@ export class OpenLiquidityV2ReplicaCollector {
 
   getStatus(): any {
     this.loadHistory();
-    const venueName = this.config.venue === 'futures' ? 'Futures' : 'Spot';
+    const venueName = 'Spot';
     const minimumSourceHours = this.config.minimumSourceHours || COHORT_WINDOW_HOURS;
     const sources = [{
       name: `Binance ${venueName} ${this.config.symbol} 1H`,
@@ -1188,15 +1038,6 @@ export class OpenLiquidityV2ReplicaCollector {
       rows: this.sourceRows,
       role: 'OHLC4 cohort creation and subsequent liquidation sweep source'
     }];
-    if (this.config.confirmationSymbol) {
-      sources.push({
-        name: `Binance Futures ${this.config.confirmationSymbol} 1H`,
-        ok: this.confirmationRows > 0,
-        requiresApiKey: false,
-        rows: this.confirmationRows,
-        role: 'Independent tokenized-gold price and candle-direction confirmation source'
-      });
-    }
     return {
       enabled: this.enabled(),
       running: Boolean(this.interval || this.initialTimer),
@@ -1218,8 +1059,6 @@ export class OpenLiquidityV2ReplicaCollector {
         completedDays: Math.floor(this.sourceRows / 24)
       },
       sources,
-      goldConfirmation: this.goldConfirmation,
-      confirmationError: this.confirmationError,
       lastSuccessAt: this.lastSuccessAt,
       lastErrorAt: this.lastErrorAt,
       lastError: this.lastError,
@@ -1235,10 +1074,8 @@ export class OpenLiquidityV2ReplicaCollector {
       return this.payloadCache.payload;
     }
     const recent = this.snapshots.slice(-FRAME_LIMIT);
-    const venueName = this.config.venue === 'futures' ? 'Futures' : 'Spot';
-    const sourceKey = this.config.venue === 'futures'
-      ? `binance-futures-${this.config.symbol.toLowerCase()}-replica`
-      : 'binance-spot-replica';
+    const venueName = 'Spot';
+    const sourceKey = 'binance-spot-replica';
     const zoneSeed = recent[0]?.zoneSeed || [];
     const zoneDeltas = recent.map((snapshot) => snapshot.zoneDeltas || []);
     const snapshots = recent.map((snapshot, index) => {
@@ -1256,8 +1093,6 @@ export class OpenLiquidityV2ReplicaCollector {
     });
     const frames = snapshots.map((snapshot, index) => {
       const timestampMs = Date.parse(snapshot.effectiveAt);
-      const confirmation = this.confirmationCandles.get(timestampMs);
-      const confirmationPrice = confirmation ? ohlc4(confirmation) : undefined;
       return {
         i: index,
         t: timestampForMs(timestampMs),
@@ -1268,24 +1103,6 @@ export class OpenLiquidityV2ReplicaCollector {
         low: snapshot.low,
         high: snapshot.high,
         snapshot: index,
-        ...(confirmation && confirmationPrice
-          ? {
-              goldConfirmation: {
-                symbol: this.config.confirmationSymbol,
-                price: rounded(confirmationPrice, 4),
-                open: rounded(confirmation.open, 4),
-                close: rounded(confirmation.close, 4),
-                basisUsd: rounded(confirmationPrice - snapshot.referencePrice, 4),
-                basisPct: rounded(
-                  ((confirmationPrice - snapshot.referencePrice) / snapshot.referencePrice) * 100,
-                  4
-                ),
-                directionMatch:
-                  Math.sign(snapshot.close - snapshot.open) ===
-                  Math.sign(confirmation.close - confirmation.open)
-              }
-            }
-          : {})
       };
     });
     const prices = [
@@ -1304,20 +1121,12 @@ export class OpenLiquidityV2ReplicaCollector {
       zoneDeltas,
       weightUnit: 'relative active cohort count',
       eventCount,
-      goldConfirmation: this.goldConfirmation,
       source: {
-        name: this.config.asset === 'GOLD'
-          ? 'Gold/USD Public Perp V2 XAU replica'
-          : this.config.asset === 'SILVER'
-            ? 'Silver/USD Public Perp V2 XAG replica'
-            : `${this.config.asset}/USD Public Perp V2 Binance Spot replica`,
+        name: `${this.config.asset}/USD Public Perp V2 Binance Spot replica`,
         market: this.config.market,
         url: `/open-liquidity/v2/status?market=${this.config.market}`,
         api: [
           `Binance ${venueName} ${this.config.symbol} public 1H klines`,
-          this.config.confirmationSymbol
-            ? `Binance Futures ${this.config.confirmationSymbol} confirmation`
-            : '',
           'no API key'
         ].filter(Boolean).join('; '),
         method:
@@ -1331,12 +1140,7 @@ export class OpenLiquidityV2ReplicaCollector {
           'multipliers=L3 .75,S3 1.5,L5 .833,S5 1.244,L10 .913294,S10 1.104823'
         ],
         sourceStatuses: this.getStatus().sources,
-        note:
-          this.config.asset === 'GOLD'
-            ? 'Gold reconstruction. XAUUSDT Futures drives the causal cohort map and PAXGUSDT independently confirms price basis and hourly direction. Histogram height is a relative count, not USD volume or account inventory. Server-side intrusion monitoring and optional dYdX PAXG-USD execution are handled by the separate Gold trade monitor.'
-            : this.config.asset === 'SILVER'
-              ? 'Silver reconstruction. XAGUSDT Futures drives the causal cohort map. Histogram height is a relative count, not USD volume or account inventory. Server-side filtered-intrusion monitoring and dYdX XAG-USD execution are handled by the separate Silver trade monitor.'
-              : 'Observe-only Decentrader-compatible reconstruction. Histogram height is a relative count of still-active hourly cohorts, not USD volume, open interest or account inventory. Replay is causal: a cohort can only disappear on a later candle. This source never sends alerts and never places, sizes or manages dYdX orders.'
+        note: 'Observe-only Decentrader-compatible reconstruction. Histogram height is a relative count of still-active hourly cohorts, not USD volume, open interest or account inventory. Replay is causal: a cohort can only disappear on a later candle. This source never sends alerts and never places, sizes or manages dYdX orders.'
       },
       quality: {
         causalModel: true,
@@ -1390,10 +1194,6 @@ export const openLiquidityV2BtcCollector = new OpenLiquidityV2ReplicaCollector(B
 export const openLiquidityV2EthCollector = new OpenLiquidityV2ReplicaCollector(ETH_CONFIG);
 export const openLiquidityV2InjCollector = new OpenLiquidityV2ReplicaCollector(INJ_CONFIG);
 export const openLiquidityV2WldCollector = new OpenLiquidityV2ReplicaCollector(WLD_CONFIG);
-export const openLiquidityV2ImxCollector = new OpenLiquidityV2ReplicaCollector(IMX_CONFIG);
 export const openLiquidityV2CrvCollector = new OpenLiquidityV2ReplicaCollector(CRV_CONFIG);
 export const openLiquidityV2ArbCollector = new OpenLiquidityV2ReplicaCollector(ARB_CONFIG);
-export const openLiquidityV2SolCollector = new OpenLiquidityV2ReplicaCollector(SOL_CONFIG);
 export const openLiquidityV2ZecCollector = new OpenLiquidityV2ReplicaCollector(ZEC_CONFIG);
-export const openLiquidityV2GoldCollector = new OpenLiquidityV2ReplicaCollector(GOLD_CONFIG);
-export const openLiquidityV2SilverCollector = new OpenLiquidityV2ReplicaCollector(SILVER_CONFIG);

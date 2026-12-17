@@ -1,3 +1,4 @@
+import { retiredInstrument } from './retiredInstrument';
 import fs from 'fs';
 import path from 'path';
 
@@ -445,7 +446,7 @@ function readRecords(): IntrusionTheListRecord[] {
 
 function mergeWithSeeds(records: IntrusionTheListRecord[]): IntrusionTheListRecord[] {
   const byKey = new Map<string, IntrusionTheListRecord>();
-  for (const seed of SEED_RECORDS) byKey.set(seed.key, seed);
+  for (const seed of SEED_RECORDS) if (!retiredInstrument(seed.market)) byKey.set(seed.key, seed);
   for (const record of records) {
     const seed = byKey.get(record.key);
     const revisedAnnotation = Boolean(seed?.userOutcome &&
@@ -511,8 +512,7 @@ export function recordIntrusionTheList(input: Omit<IntrusionTheListRecord, 'vers
 }
 
 export function intrusionTheListSnapshot(): IntrusionTheListFile {
-  const records = mergeWithSeeds(readRecords());
-  writeRecords(records);
+  const records = mergeWithSeeds(readRecords()).filter(row => !retiredInstrument(row.market));
   return {
     version: 1,
     methodology: {

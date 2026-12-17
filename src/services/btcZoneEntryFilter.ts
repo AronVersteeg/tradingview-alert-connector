@@ -2,7 +2,7 @@ import { archivedContinuation, canBridgeContinuation, readRecentContinuation } f
 import type { RetestContext } from '../research/greenRetest';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
-import { binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed,
+import { binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed, wldSpotChartFeed, crvSpotChartFeed,
   arbSpotChartFeed, dogeSpotChartFeed, pepeSpotChartFeed, type SpotChartCandle, type SpotChartPage } from './binanceSpotChart';
 import { latestExpectedFractalClose, type DailyFractalHistorySnapshot } from './binanceDailyFractalHistory';
 import { readSpotDailyFractals } from './ethGapDailyEntry';
@@ -14,7 +14,7 @@ export type Foundation = { confirmedAt: number; extremeAt: number; price: number
 type Daily = Pick<DailyFractalHistorySnapshot, 'market' | 'symbol' | 'venue' | 'interval' | 'stale' | 'latestClosedCandleAt' | 'records'>;
 
 const feeds = { 'BTC-USD': binanceSpotChartFeed, 'ETH-USD': ethSpotChartFeed, 'ZEC-USD': zecSpotChartFeed,
-  'WLD-USD': wldSpotChartFeed, 'IMX-USD': imxSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed, 'DOGE-USD': dogeSpotChartFeed, 'PEPE-USD': pepeSpotChartFeed } as const;
+  'WLD-USD': wldSpotChartFeed, 'CRV-USD': crvSpotChartFeed, 'ARB-USD': arbSpotChartFeed, 'DOGE-USD': dogeSpotChartFeed, 'PEPE-USD': pepeSpotChartFeed } as const;
 export type SpotZoneMarket = keyof typeof feeds;
 export const spotZoneMarkets = Object.freeze(Object.keys(feeds) as SpotZoneMarket[]);
 export function isSpotZoneMarket(market: string): market is SpotZoneMarket {

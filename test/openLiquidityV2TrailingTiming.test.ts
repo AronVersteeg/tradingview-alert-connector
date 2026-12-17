@@ -2,11 +2,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { OpenLiquidityV2EthTradeMonitor, openLiquidityV2BtcIntrusionMonitor,
-  openLiquidityV2EthTradeMonitor, openLiquidityV2SolTradeMonitor, openLiquidityV2ZecTradeMonitor } from '../src/services/openLiquidityV2EthTradeMonitor';
+  openLiquidityV2EthTradeMonitor, openLiquidityV2ZecTradeMonitor } from '../src/services/openLiquidityV2EthTradeMonitor';
 
 const hour = Date.parse('2026-11-09T14:00:00Z');
 const initial = hour - 23 * 60_000;
-const pairs = [openLiquidityV2BtcIntrusionMonitor, openLiquidityV2EthTradeMonitor, openLiquidityV2SolTradeMonitor, openLiquidityV2ZecTradeMonitor];
+const pairs = [openLiquidityV2BtcIntrusionMonitor, openLiquidityV2EthTradeMonitor, openLiquidityV2ZecTradeMonitor];
 
 describe('Close-aligned V2 protective checks independent of entry/map scans', () => {
   const originalEnv = { ...process.env };
@@ -29,7 +29,6 @@ describe('Close-aligned V2 protective checks independent of entry/map scans', ()
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-trailing-close-'));
     process.env.BTC_ENTRY_MODE = 'off';
     process.env.OPEN_LIQUIDITY_V2_ETH_GAP_DAILY_ENTRY_ENABLED = 'false';
-    process.env.OPEN_LIQUIDITY_V2_SOL_GAP_DAILY_ENTRY_ENABLED = 'false';
     process.env.OPEN_LIQUIDITY_V2_ZEC_GAP_DAILY_ENTRY_ENABLED = 'false';
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});

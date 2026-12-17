@@ -7,12 +7,12 @@ import { SpotZoneSwitch } from '../src/services/spotZoneSwitch';
 import * as greenContinuation from '../src/research/greenContinuation';
 import * as gap from '../src/services/decentraderGapMonitor';
 import { ethIntrusionFuturesDeltaFeed, parseFuturesDeltaCandle } from '../src/services/intrusionFuturesDelta';
-import { OpenLiquidityV2EthTradeMonitor, openLiquidityV2BtcIntrusionMonitor, openLiquidityV2InjTradeMonitor, openLiquidityV2SolTradeMonitor, openLiquidityV2WldTradeMonitor, openLiquidityV2ImxTradeMonitor, openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor, openLiquidityV2ZecTradeMonitor } from '../src/services/openLiquidityV2EthTradeMonitor';
+import { OpenLiquidityV2EthTradeMonitor, openLiquidityV2BtcIntrusionMonitor, openLiquidityV2InjTradeMonitor, openLiquidityV2WldTradeMonitor, openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor, openLiquidityV2ZecTradeMonitor } from '../src/services/openLiquidityV2EthTradeMonitor';
 const fractals = require('../public/btc-spot-chart/fractals.js');
 const purple = require('../public/btc-spot-chart/intrusion-daily-breakouts.js');
 import { PURPLE_LINE_SETUPS, purpleLineEntryEnabled } from '../src/services/purpleLineSetup';
 import * as dailyHistory from '../src/services/binanceDailyFractalHistory';
-import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartFeed, wldSpotChartFeed, imxSpotChartFeed, crvSpotChartFeed, arbSpotChartFeed, zecSpotChartFeed } from '../src/services/binanceSpotChart';
+import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, wldSpotChartFeed, crvSpotChartFeed, arbSpotChartFeed, zecSpotChartFeed } from '../src/services/binanceSpotChart';
 import { PurpleLineContinuity } from '../src/services/purpleLineContinuity';
 import { purpleTriggerEmail } from '../src/services/purpleTriggerEmail';
 import { BtcSpotCloseShadow } from '../src/services/btcSpotCloseShadow';
@@ -67,14 +67,14 @@ describe('ETH final-5m Futures delta measurement utility (not an entry gate)', (
   });
 });
 
-describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as const)('%s purple line execution parity', asset => {
+describe.each(['BTC', 'ETH', 'INJ', 'WLD', 'CRV', 'ARB', 'ZEC'] as const)('%s purple line execution parity', asset => {
   const market = `${asset}-USD` as const;
   const symbol = `${asset}USDT`;
   const setup = PURPLE_LINE_SETUPS[market];
   const stateEnv = asset === 'BTC' ? 'OPEN_LIQUIDITY_V2_BTC_INTRUSION_STATE_FILE' : `OPEN_LIQUIDITY_V2_${asset}_TRADE_STATE_FILE`;
   const entryEnv = setup.enabledEnv, autoEnv = `OPEN_LIQUIDITY_V2_${asset}_AUTO_TRADE_ENABLED`, monitorEnv = `OPEN_LIQUIDITY_V2_${asset}_INTRUSION_MONITOR_ENABLED`;
   const createMonitor = () => new OpenLiquidityV2EthTradeMonitor({} as any, ({ BTC: openLiquidityV2BtcIntrusionMonitor,
-    INJ: openLiquidityV2InjTradeMonitor, SOL: openLiquidityV2SolTradeMonitor, WLD: openLiquidityV2WldTradeMonitor, IMX: openLiquidityV2ImxTradeMonitor, CRV: openLiquidityV2CrvTradeMonitor, ARB: openLiquidityV2ArbTradeMonitor, ZEC: openLiquidityV2ZecTradeMonitor, ETH: undefined }[asset] as any)?.config);
+    INJ: openLiquidityV2InjTradeMonitor, WLD: openLiquidityV2WldTradeMonitor, CRV: openLiquidityV2CrvTradeMonitor, ARB: openLiquidityV2ArbTradeMonitor, ZEC: openLiquidityV2ZecTradeMonitor, ETH: undefined }[asset] as any)?.config);
   const evaluateSignal = (...args: Parameters<typeof entry.evaluateEthGapDailySignal>) => entry.evaluatePurpleLineSignal(market, ...args);
   const HOUR = 3_600_000, closeAt = Date.parse('2026-10-24T02:00:00Z'), now = closeAt + 5000;
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -145,7 +145,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     test('reads only the matching Spot pair and requires a prior Purple direction', async () => {
       jest.useFakeTimers(); jest.setSystemTime(now);
       const {payload,intrusions,page} = inputs();
-      const feeds = {BTC:binanceSpotChartFeed,ETH:ethSpotChartFeed,INJ:injSpotChartFeed,SOL:solSpotChartFeed,WLD:wldSpotChartFeed,IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed,ZEC:zecSpotChartFeed};
+      const feeds = {BTC:binanceSpotChartFeed,ETH:ethSpotChartFeed,INJ:injSpotChartFeed,WLD:wldSpotChartFeed,CRV: crvSpotChartFeed, ARB: arbSpotChartFeed,ZEC:zecSpotChartFeed};
       const read = jest.spyOn(feeds[asset],'page').mockResolvedValue(page);
       const wrong = Object.entries(feeds).filter(([other])=>other!==asset).map(([,feed])=>jest.spyOn(feed,'page').mockRejectedValue(new Error('wrong pair')));
       const gate = jest.spyOn(greenContinuation,'hasGreenContinuation').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -176,7 +176,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     test.each(['long', 'short'] as const)('Purple reads a fresh %s break of both levels from its own pair', async direction => {
       jest.useFakeTimers(); jest.setSystemTime(now);
       const x = inputs(direction);
-      const ownFeed = { BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, SOL: solSpotChartFeed, WLD: wldSpotChartFeed, IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset];
+      const ownFeed = { BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, WLD: wldSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset];
       const candleRead = jest.spyOn(ownFeed, 'page').mockResolvedValue(x.page);
       const read = (payload: any, intrusions: any[]) => asset === 'BTC' ? green.readBtcPurpleTrailSignal(payload, intrusions)
         : green.readPurpleGapBreakSignal(market, payload, intrusions);
@@ -201,9 +201,9 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
       jest.useFakeTimers(); jest.setSystemTime(now);
       const x = inputs();
       const daily = jest.spyOn(dailyHistory, 'binanceDailyFractalHistory').mockResolvedValue(x.daily as any);
-      const own = { BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, SOL: solSpotChartFeed, WLD: wldSpotChartFeed, IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset];
+      const own = { BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, WLD: wldSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset];
       const candles = jest.spyOn(own, 'page').mockResolvedValue(x.page);
-      const wrong = [binanceSpotChartFeed, ethSpotChartFeed, solSpotChartFeed, zecSpotChartFeed].filter(feed => feed !== own)
+      const wrong = [binanceSpotChartFeed, ethSpotChartFeed, zecSpotChartFeed].filter(feed => feed !== own)
         .map(feed => jest.spyOn(feed, 'page').mockRejectedValue(new Error('wrong pair read')));
       expect(await entry.readPurpleLineSignal(market, x.payload, x.intrusions)).toMatchObject({ direction: 'long' });
       expect(daily).toHaveBeenCalledWith(market, false, 'Binance Spot');
@@ -242,7 +242,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         if (kind === 'stale') (x.daily as any).stale = true;
         if (kind === 'old-daily') x.daily.latestClosedCandleAt = '2026-10-22T23:59:59.999Z';
         if (kind === 'btc') x.payload.source.market = market === 'BTC-USD' ? 'ETH-USD' : 'BTC-USD';
-        if (kind === 'other-pair') x.page.symbol = market === 'SOL-USD' ? 'ETHUSDT' : 'SOLUSDT';
+        if (kind === 'other-pair') x.page.symbol = 'SOLUSDT';
         if (kind === 'grid') (x.payload.quality as any).priceStepUsd = 999;
         if (kind === 'source-failed') x.payload.source.sourceStatuses[0].ok = false;
         if (kind === 'model') x.payload.quality.causalModel = false;
@@ -336,13 +336,13 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
       jest.useFakeTimers(); jest.setSystemTime(now);
       directory = fs.mkdtempSync(path.join(os.tmpdir(), 'eth-gap-daily-'));
       file = path.join(directory, 'eth.json');
-      for (const pair of ['ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC']) delete process.env[`${pair}_ENTRY_MODE`];
+      for (const pair of ['ETH', 'INJ', 'WLD', 'CRV', 'ARB', 'ZEC']) delete process.env[`${pair}_ENTRY_MODE`];
       Object.assign(process.env, {
         BTC_ENTRY_MODE: 'manual', DECENTRADER_AUTO_TRADE_ENABLED: 'true',
         DECENTRADER_GAP_ALERT_STATE_FILE: path.join(directory, 'btc-manual-execution.json'),
         BTC_MANUAL_TRADE_OVERRIDE_FILE: path.join(directory, 'btc-manual-plans.json'),
         [`${asset}_MANUAL_TRADE_OVERRIDE_FILE`]: path.join(directory, `${asset}-manual-plans.json`),
-        [stateEnv]: file, [entryEnv]: asset === 'BTC' || asset === 'INJ' || asset === 'WLD' || asset === 'IMX' || asset === 'CRV' || asset === 'ARB' ? 'green' : 'true',
+        [stateEnv]: file, [entryEnv]: asset === 'BTC' || asset === 'INJ' || asset === 'WLD' || asset === 'CRV' || asset === 'ARB' ? 'green' : 'true',
         [autoEnv]: 'true', [monitorEnv]: 'true',
         DECENTRADER_DYNAMIC_SL_ENABLED: 'true', DECENTRADER_DYNAMIC_SL_LIVE_UPDATES_ENABLED: 'true',
         DYDX_V4_FRACTAL_TRAIL_ENABLED: 'true', DECENTRADER_DYNAMIC_TP_ENABLED: 'true',
@@ -389,16 +389,16 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     });
     const state = () => ({ gapDailyEntry: { activatedAt: iso(closeAt - HOUR) } });
 
-    if (asset === 'IMX') {
+    if (asset === 'CRV') {
       test.each([
         ['correction', 1.99, 'purple-green-trail'],
         ['correction', 2, 'atr-purple-line'],
         ['impulse', 2, 'green-line'],
         ['unknown', 2, null],
         ['off', 2, null]
-      ] as const)('IMX Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
-        process.env.IMX_ENTRY_MODE = phase === 'off' ? 'off' : 'green';
-        process.env.SPOT_ZONE_FILTER_MARKETS = 'IMX-USD';
+      ] as const)('CRV Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
+        process.env.CRV_ENTRY_MODE = phase === 'off' ? 'off' : 'green';
+        process.env.SPOT_ZONE_FILTER_MARKETS = 'CRV-USD';
         process.env.SPOT_ZONE_CORRECTION_START_ENABLED = 'true';
         const zone = jest.spyOn(SpotZoneSwitch.prototype, 'advance');
         const purple = jest.spyOn(green, 'readPurpleGapBreakSignal');
@@ -760,7 +760,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
           source: `Binance Spot ${symbol} 1H`, executionMarket: market,
           takeProfitMode: 'trailing-only', futuresDeltaFilter: { enabled: false },
           initialStop: { mode: 'signal-body-open', bodyFraction: 0, candleSource: 'dydx-1h', tightenOnly: true } } });
-      const otherMarket = market === 'SOL-USD' ? 'ETH-USD' : 'SOL-USD';
+      const otherMarket = market === 'ZEC-USD' ? 'ETH-USD' : 'ZEC-USD';
       process.env[PURPLE_LINE_SETUPS[otherMarket].enabledEnv] = 'false';
       expect(purpleLineEntryEnabled(market)).toBe(true);
       process.env[entryEnv] = 'false';
@@ -1036,7 +1036,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         f.t = iso(f.startedAtMs).slice(0, 19).replace('T', ' ');
       });
       x.intrusions[0].timestamp = x.payload.frames[1].t;
-      jest.spyOn({ BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, SOL: solSpotChartFeed, WLD: wldSpotChartFeed, IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset], 'page').mockResolvedValue(x.page);
+      jest.spyOn({ BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, INJ: injSpotChartFeed, WLD: wldSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC: zecSpotChartFeed }[asset], 'page').mockResolvedValue(x.page);
       const dailyRead = jest.spyOn(dailyHistory, 'binanceDailyFractalHistory').mockResolvedValue(x.daily as any);
       const actualPurple = await green.readPurpleGapBreakSignal(market, x.payload, x.intrusions);
       expect(actualPurple).toMatchObject({ setup: 'purple-green-trail', direction, closedAt: nextClose / 1000 });
@@ -1161,7 +1161,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     test('a mixed-side Green intrusion needs an earlier Purple, not a same-hour Daily break', async () => {
       const {payload,page} = inputs();
       payload.zoneDeltas[1].push(['S', 5, 110, 1]);
-      const feed = { BTC:binanceSpotChartFeed, ETH:ethSpotChartFeed, INJ:injSpotChartFeed, SOL:solSpotChartFeed, WLD:wldSpotChartFeed,IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC:zecSpotChartFeed }[asset];
+      const feed = { BTC:binanceSpotChartFeed, ETH:ethSpotChartFeed, INJ:injSpotChartFeed, WLD:wldSpotChartFeed,CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC:zecSpotChartFeed }[asset];
       jest.spyOn(feed, 'page').mockResolvedValue(page);
       jest.spyOn(greenContinuation, 'hasGreenContinuation').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       const managed: any = state();
@@ -1177,7 +1177,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     test('a wick-only break does not send an order', async () => {
       const {payload,page} = inputs();
       page.candles[1].close = payload.frames[1].close = 114;
-      jest.spyOn({ BTC:binanceSpotChartFeed, ETH:ethSpotChartFeed, INJ:injSpotChartFeed, SOL:solSpotChartFeed, WLD:wldSpotChartFeed,IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC:zecSpotChartFeed }[asset], 'page').mockResolvedValue(page);
+      jest.spyOn({ BTC:binanceSpotChartFeed, ETH:ethSpotChartFeed, INJ:injSpotChartFeed, WLD:wldSpotChartFeed,CRV: crvSpotChartFeed, ARB: arbSpotChartFeed, ZEC:zecSpotChartFeed }[asset], 'page').mockResolvedValue(page);
       const managed: any = state();
       await monitor.checkGapDailyEntry(managed, payload, {});
       expect(managed.gapDailyEntry.decision.outcome).toBe('NO_GAP_BREAK');

@@ -7,7 +7,7 @@ const bear = () => [bar(0), bar(1, { high: 110, low: 90, volume: 10 }), bar(2, {
 const build = (candles: any[], options: any = { length: 1 }, now = (start + 1000 * HOUR) * 1000) => buildOrderBlocks(candles, options, now);
 
 describe('LuxAlgo volume-pivot order block reconstruction', () => {
-  test.each(['BTC', 'ETH', 'SOL'])('uses identical settings and own base-volume units for %s Spot', baseAsset => {
+  test.each(['BTC', 'ETH'])('uses identical settings and own base-volume units for %s Spot', baseAsset => {
     const symbol = `${baseAsset}USDT`;
     const candles = Array.from({ length: 11 }, (_, i) => bar(i, i === 5 ? { high: 110, low: 90, volume: 100 } : {}));
     const model = buildOrderBlocks(candles, { symbol });

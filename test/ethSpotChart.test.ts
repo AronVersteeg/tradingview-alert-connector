@@ -9,7 +9,7 @@ const breaks = require('../public/btc-spot-chart/gap-weekly-breakouts.js');
 const intrusions = require('../public/btc-spot-chart/intrusion-daily-breakouts.js');
 const manuals = require('../public/btc-spot-chart/manual-levels.js');
 jest.mock('../src/services/binanceHttp', () => ({ binanceGet: jest.fn() }));
-describe.each(['ETH', 'SOL', 'ZEC'] as const)('%s Spot parity', asset => {
+describe.each(['ETH', 'ZEC'] as const)('%s Spot parity', asset => {
   const market = `${asset}-USD` as const;
   const symbol = `${asset}USDT` as const;
   const HOUR = 3600, time = Date.parse('2026-10-23T00:00:00Z') / 1000, now = (time + 3 * HOUR) * 1000;

@@ -84,17 +84,17 @@ describe('Manual entry recovery from unavailable candle data', () => {
   });
 
   test('does not change the existing non-BTC manual Futures source', async () => {
-    process.env.SOL_MANUAL_TRADE_OVERRIDE_FILE = path.join(directory, 'sol-plans.json');
-    const sol = new BtcManualTradeOverrideMonitor(manualTradeOverrideConfigForMarket('SOL-USD')!);
-    sol.configureEntryHandler({ executeManualEntry: execute, sendManualTriggerEmail: async () => ({ sent: true }) });
+    process.env.ZEC_MANUAL_TRADE_OVERRIDE_FILE = path.join(directory, 'zec-plans.json');
+    const zec = new BtcManualTradeOverrideMonitor(manualTradeOverrideConfigForMarket('ZEC-USD')!);
+    zec.configureEntryHandler({ executeManualEntry: execute, sendManualTriggerEmail: async () => ({ sent: true }) });
     jest.setSystemTime(Date.parse('2026-10-02T11:30:00Z'));
-    sol.arm({ direction: 'long', closeTrigger: 100, takeProfits: [] });
+    zec.arm({ direction: 'long', closeTrigger: 100, takeProfits: [] });
     jest.setSystemTime(Date.parse('2026-10-02T12:01:00Z'));
     const openTime = Date.UTC(2026, 9, 2, 11);
-    (binanceHourlyCloseFeed.latest as jest.Mock).mockReturnValue({ symbol: 'SOLUSDT', openTime, closeTime: openTime + 3_600_000 - 1, close: '110' });
-    await sol.checkOnce();
+    (binanceHourlyCloseFeed.latest as jest.Mock).mockReturnValue({ symbol: 'ZECUSDT', openTime, closeTime: openTime + 3_600_000 - 1, close: '110' });
+    await zec.checkOnce();
     expect(binanceGet).not.toHaveBeenCalled(); expect(execute).toHaveBeenCalledTimes(1);
-    expect(sol.getStatus().lastCandleObservation.source).toBe('binance-futures');
+    expect(zec.getStatus().lastCandleObservation.source).toBe('binance-futures');
   });
 
   test('keeps a quarter-body entry armed while dYdX publishes the same hour, retries promptly and mails only the final result', async () => {

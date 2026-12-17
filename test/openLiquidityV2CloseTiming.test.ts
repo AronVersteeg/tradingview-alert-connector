@@ -3,20 +3,14 @@ import {
   openLiquidityV2BtcIntrusionMonitor,
   openLiquidityV2EthTradeMonitor,
   openLiquidityV2InjTradeMonitor,
-  openLiquidityV2SolTradeMonitor,
   openLiquidityV2ZecTradeMonitor,
-  openLiquidityV2GoldIntrusionMonitor,
-  openLiquidityV2SilverIntrusionMonitor
 } from '../src/services/openLiquidityV2EthTradeMonitor';
 
 const pairs: Array<[string, OpenLiquidityV2EthTradeMonitor]> = [
   ['BTC', openLiquidityV2BtcIntrusionMonitor],
   ['ETH', openLiquidityV2EthTradeMonitor],
   ['INJ', openLiquidityV2InjTradeMonitor],
-  ['SOL', openLiquidityV2SolTradeMonitor],
   ['ZEC', openLiquidityV2ZecTradeMonitor],
-  ['GOLD', openLiquidityV2GoldIntrusionMonitor],
-  ['SILVER', openLiquidityV2SilverIntrusionMonitor]
 ];
 
 describe('Public V2 close-aligned intrusion checks', () => {

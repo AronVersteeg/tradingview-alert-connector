@@ -41,10 +41,8 @@ import {
   coinGlassEthWhaleCollector,
   coinGlassInjWhaleCollector,
   coinGlassWldWhaleCollector,
-  coinGlassImxWhaleCollector,
   coinGlassCrvWhaleCollector,
   coinGlassArbWhaleCollector,
-  coinGlassSolWhaleCollector,
   coinGlassZecWhaleCollector
 } from './coinGlassEthWhaleCollector';
 import { decentralizedDomCollectorForMarket } from './decentralizedDomCollector';
@@ -100,14 +98,10 @@ import {
   OpenLiquidityV2ReplicaCollector,
   openLiquidityV2BtcCollector,
   openLiquidityV2EthCollector,
-  openLiquidityV2GoldCollector,
   openLiquidityV2InjCollector,
   openLiquidityV2WldCollector,
-  openLiquidityV2ImxCollector,
   openLiquidityV2CrvCollector,
   openLiquidityV2ArbCollector,
-  openLiquidityV2SolCollector,
-  openLiquidityV2SilverCollector,
   openLiquidityV2ZecCollector
 } from './openLiquidityV2Replica';
 
@@ -133,7 +127,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'ZEC' | 'WLD' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;
@@ -235,25 +229,6 @@ const WLD_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   coinGlass: coinGlassWldWhaleCollector
 };
 
-const IMX_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
-  market: 'IMX-USD',
-  symbol: 'IMXUSDT',
-  asset: 'IMX',
-  priceStep: 0.002,
-  tradeCapable: true,
-  refreshLatestClosedHour: true,
-  enabledEnv: 'OPEN_LIQUIDITY_V2_IMX_INTRUSION_MONITOR_ENABLED',
-  autoTradeEnv: 'OPEN_LIQUIDITY_V2_IMX_AUTO_TRADE_ENABLED',
-  inheritDecentraderAutoTrade: false,
-  stateFileEnv: 'OPEN_LIQUIDITY_V2_IMX_TRADE_STATE_FILE',
-  stateFileName: 'open-liquidity-v2-imx-trade-state.json',
-  strategyPrefix: 'open_liquidity_v2_imx',
-  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_IMX_TP1_EDGE_FRONT_RUN_USD',
-  coinGlassMinUsdEnv: 'COINGLASS_WHALE_IMX_LEVEL_MIN_USD',
-  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_IMX_MAX_DISTANCE_USD',
-  coinGlassMaxDistanceUsd: 0.01,
-  coinGlass: coinGlassImxWhaleCollector
-};
 const CRV_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   market: 'CRV-USD',
   symbol: 'CRVUSDT',
@@ -293,26 +268,6 @@ const ARB_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   coinGlass: coinGlassArbWhaleCollector
 };
 
-const SOL_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
-  market: 'SOL-USD',
-  symbol: 'SOLUSDT',
-  asset: 'SOL',
-  priceStep: 0.1,
-  tradeCapable: true,
-  refreshLatestClosedHour: true,
-  enabledEnv: 'OPEN_LIQUIDITY_V2_SOL_INTRUSION_MONITOR_ENABLED',
-  autoTradeEnv: 'OPEN_LIQUIDITY_V2_SOL_AUTO_TRADE_ENABLED',
-  inheritDecentraderAutoTrade: false,
-  stateFileEnv: 'OPEN_LIQUIDITY_V2_SOL_TRADE_STATE_FILE',
-  stateFileName: 'open-liquidity-v2-sol-trade-state.json',
-  strategyPrefix: 'open_liquidity_v2_sol',
-  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_SOL_TP1_EDGE_FRONT_RUN_USD',
-  coinGlassMinUsdEnv: 'COINGLASS_WHALE_SOL_LEVEL_MIN_USD',
-  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_SOL_MAX_DISTANCE_USD',
-  coinGlassMaxDistanceUsd: 1,
-  coinGlass: coinGlassSolWhaleCollector
-};
-
 const ZEC_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   market: 'ZEC-USD',
   symbol: 'ZECUSDT',
@@ -331,46 +286,6 @@ const ZEC_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
   coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_ZEC_MAX_DISTANCE_USD',
   coinGlassMaxDistanceUsd: 5,
   coinGlass: coinGlassZecWhaleCollector
-};
-
-const GOLD_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
-  market: 'PAXG-USD',
-  symbol: 'XAUUSDT',
-  asset: 'GOLD',
-  priceStep: 1,
-  tradeCapable: true,
-  refreshLatestClosedHour: true,
-  enabledEnv: 'OPEN_LIQUIDITY_V2_GOLD_INTRUSION_MONITOR_ENABLED',
-  autoTradeEnv: 'OPEN_LIQUIDITY_V2_GOLD_AUTO_TRADE_ENABLED',
-  inheritDecentraderAutoTrade: false,
-  stateFileEnv: 'OPEN_LIQUIDITY_V2_GOLD_TRADE_STATE_FILE',
-  stateFileName: 'open-liquidity-v2-gold-intrusion-state.json',
-  strategyPrefix: 'open_liquidity_v2_gold',
-  edgeBufferEnv: 'DECENTRADER_TP1_EDGE_FRONT_RUN_USD',
-  coinGlassMinUsdEnv: 'COINGLASS_WHALE_GOLD_LEVEL_MIN_USD',
-  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_GOLD_MAX_DISTANCE_USD',
-  coinGlassMaxDistanceUsd: 25
-};
-
-const SILVER_MONITOR_CONFIG: OpenLiquidityV2TradeMonitorConfig = {
-  market: 'XAG-USD',
-  symbol: 'XAGUSDT',
-  asset: 'SILVER',
-  priceStep: 0.1,
-  tradeCapable: true,
-  refreshLatestClosedHour: true,
-  enabledEnv: 'OPEN_LIQUIDITY_V2_SILVER_INTRUSION_MONITOR_ENABLED',
-  autoTradeEnv: 'OPEN_LIQUIDITY_V2_SILVER_AUTO_TRADE_ENABLED',
-  // Silver joins the live portfolio when the shared Decentrader switch is on,
-  // while retaining a dedicated per-market kill switch.
-  inheritDecentraderAutoTrade: true,
-  stateFileEnv: 'OPEN_LIQUIDITY_V2_SILVER_TRADE_STATE_FILE',
-  stateFileName: 'open-liquidity-v2-silver-intrusion-state.json',
-  strategyPrefix: 'open_liquidity_v2_silver',
-  edgeBufferEnv: 'OPEN_LIQUIDITY_V2_SILVER_TP1_EDGE_FRONT_RUN_USD',
-  coinGlassMinUsdEnv: 'COINGLASS_WHALE_SILVER_LEVEL_MIN_USD',
-  coinGlassMaxDistanceEnv: 'COINGLASS_TP_CONFLUENCE_SILVER_MAX_DISTANCE_USD',
-  coinGlassMaxDistanceUsd: 0.5
 };
 
 type PendingEthAlert = {
@@ -894,7 +809,7 @@ function rawAlertBody(alert: GapAlert, asset = 'ETH', symbol = 'ETHUSDT'): strin
     `New or expanded histos inside previous gap: ${sideCounts(alert)}`,
     ...bars,
     '',
-    `Source: Public Perp V2 ${asset} replica (Binance ${asset === 'GOLD' || asset === 'SILVER' ? 'Futures' : 'Spot'} causal liquidation cohorts).`
+    `Source: Public Perp V2 ${asset} replica (Binance Spot causal liquidation cohorts).`
   ].join('\n');
 }
 
@@ -3366,10 +3281,6 @@ export const openLiquidityV2WldTradeMonitor = new OpenLiquidityV2EthTradeMonitor
   openLiquidityV2WldCollector,
   WLD_MONITOR_CONFIG
 );
-export const openLiquidityV2ImxTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
-  openLiquidityV2ImxCollector,
-  IMX_MONITOR_CONFIG
-);
 export const openLiquidityV2CrvTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
   openLiquidityV2CrvCollector,
   CRV_MONITOR_CONFIG
@@ -3379,21 +3290,7 @@ export const openLiquidityV2ArbTradeMonitor = new OpenLiquidityV2EthTradeMonitor
   ARB_MONITOR_CONFIG
 );
 
-export const openLiquidityV2SolTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
-  openLiquidityV2SolCollector,
-  SOL_MONITOR_CONFIG
-);
-
 export const openLiquidityV2ZecTradeMonitor = new OpenLiquidityV2EthTradeMonitor(
   openLiquidityV2ZecCollector,
   ZEC_MONITOR_CONFIG
-);
-
-export const openLiquidityV2GoldIntrusionMonitor = new OpenLiquidityV2EthTradeMonitor(
-  openLiquidityV2GoldCollector,
-  GOLD_MONITOR_CONFIG
-);
-export const openLiquidityV2SilverIntrusionMonitor = new OpenLiquidityV2EthTradeMonitor(
-  openLiquidityV2SilverCollector,
-  SILVER_MONITOR_CONFIG
 );

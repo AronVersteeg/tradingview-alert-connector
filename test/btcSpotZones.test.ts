@@ -74,7 +74,7 @@ test('the fill sits behind candles and uses the same adjustable right edge as th
 
 
 const { buildSpotZones } = require('../public/btc-spot-chart/gap-boxes.js');
-test.each(['ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT'] as const)(
+test.each(['ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'CRVUSDT', 'ARBUSDT'] as const)(
   '%s uses its own Purple, Daily and gap sources',
   symbol => {
     const source = { symbol, venue: 'Binance Spot', from: h(0) * 1000, through: h(120) * 1000, purples: [signal(5)] };

@@ -38,8 +38,8 @@ describe('Binance daily Williams fractal history', () => {
     get.mockClear().mockRejectedValue(error);
     (binanceRetryAt as jest.Mock).mockReturnValue(until);
     try {
-      await expect(binanceDailyFractalHistory('SOL-USD')).rejects.toBe(error);
-      await expect(binanceDailyFractalHistory('SOL-USD')).rejects.toBe(error);
+      await expect(binanceDailyFractalHistory('CRV-USD')).rejects.toBe(error);
+      await expect(binanceDailyFractalHistory('CRV-USD')).rejects.toBe(error);
       expect(get).toHaveBeenCalledTimes(1);
     } finally {
       (binanceRetryAt as jest.Mock).mockReturnValue(0);
@@ -128,22 +128,20 @@ describe('Binance daily Williams fractal history', () => {
       jest.useRealTimers();
     }
   });
-  test('uses Spot for crypto dashboards and explicitly retains Futures for unsupported metal pairs', () => {
+  test('uses Binance Spot for all remaining dashboard pairs', () => {
     expect(BINANCE_DAILY_FRACTAL_MARKETS).toEqual({
       'BTC-USD': { symbol: 'BTCUSDT', venue: 'Binance Spot' },
       'ETH-USD': { symbol: 'ETHUSDT', venue: 'Binance Spot' },
       'INJ-USD': { symbol: 'INJUSDT', venue: 'Binance Spot' },
-      'SOL-USD': { symbol: 'SOLUSDT', venue: 'Binance Spot' },
       'WLD-USD': { symbol: 'WLDUSDT', venue: 'Binance Spot' },
-      'IMX-USD': { symbol: 'IMXUSDT', venue: 'Binance Spot' },
       'CRV-USD': { symbol: 'CRVUSDT', venue: 'Binance Spot' },
       'ARB-USD': { symbol: 'ARBUSDT', venue: 'Binance Spot' },
       'ZEC-USD': { symbol: 'ZECUSDT', venue: 'Binance Spot' },
-      'PAXG-USD': { symbol: 'XAUUSDT', venue: 'Binance Futures' },
-      'XAG-USD': { symbol: 'XAGUSDT', venue: 'Binance Futures' }
+      'DOGE-USD': { symbol: 'DOGEUSDT', venue: 'Binance Spot' },
+      'PEPE-USD': { symbol: 'PEPEUSDT', venue: 'Binance Spot' }
     });
-    expect(isDailyFractalMarket('SOL-USD')).toBe(true);
-    expect(isDailyFractalMarket('DOGE-USD')).toBe(false);
+    expect(isDailyFractalMarket('SOL-USD')).toBe(false);
+    expect(isDailyFractalMarket('DOGE-USD')).toBe(true);
   });
 
   test('uses closed candles and preserves Binance decimal values', () => {
@@ -248,7 +246,7 @@ describe('Binance daily Williams fractal history', () => {
     expect(snapshot.records.length).toBeGreaterThan(0);
   });
 
-  test.each(['BTC-USD', 'ETH-USD', 'INJ-USD', 'SOL-USD', 'WLD-USD', 'ZEC-USD', 'PAXG-USD', 'XAG-USD'] as const)(
+  test.each(['BTC-USD', 'ETH-USD', 'INJ-USD', 'CRV-USD', 'WLD-USD', 'ZEC-USD', 'DOGE-USD', 'PEPE-USD'] as const)(
     '%s routes all three timeframes to its configured venue without changing the Williams rules', async (market) => {
       const config = BINANCE_DAILY_FRACTAL_MARKETS[market];
       const expectedUrl = config.venue === 'Binance Spot'

@@ -28,36 +28,26 @@ import {
   coinGlassEthWhaleCollector,
   coinGlassInjWhaleCollector,
   coinGlassWldWhaleCollector,
-  coinGlassImxWhaleCollector,
   coinGlassCrvWhaleCollector,
   coinGlassArbWhaleCollector,
-  coinGlassSolWhaleCollector,
   coinGlassZecWhaleCollector
 } from '../services/coinGlassEthWhaleCollector';
 import {
   openLiquidityV2BtcCollector,
   openLiquidityV2EthCollector,
-  openLiquidityV2GoldCollector,
   openLiquidityV2InjCollector,
   openLiquidityV2WldCollector,
-  openLiquidityV2ImxCollector,
   openLiquidityV2CrvCollector,
   openLiquidityV2ArbCollector,
-  openLiquidityV2SolCollector,
-  openLiquidityV2SilverCollector,
   openLiquidityV2ZecCollector
 } from '../services/openLiquidityV2Replica';
 import {
   openLiquidityV2BtcIntrusionMonitor,
   openLiquidityV2EthTradeMonitor,
-  openLiquidityV2GoldIntrusionMonitor,
   openLiquidityV2InjTradeMonitor,
   openLiquidityV2WldTradeMonitor,
-  openLiquidityV2ImxTradeMonitor,
   openLiquidityV2CrvTradeMonitor,
   openLiquidityV2ArbTradeMonitor,
-  openLiquidityV2SolTradeMonitor,
-  openLiquidityV2SilverIntrusionMonitor,
   openLiquidityV2ZecTradeMonitor
 } from '../services/openLiquidityV2EthTradeMonitor';
 import { buildSnoekScout } from '../services/snoekScout';
@@ -67,6 +57,7 @@ import { getSnoekRwsTemperature } from '../services/snoekRwsTemperature';
 import { getSnoekStructures } from '../services/snoekStructures';
 import { getSnoekWeather } from '../services/snoekWeather';
 import { intrusionTheListSnapshot } from '../services/intrusionTheList';
+import { retiredInstrument } from '../services/retiredInstrument';
 import {
   binanceDailyFractalHistory,
   binanceWeeklyFractalHistory,
@@ -204,7 +195,7 @@ function configureDecentraderTradeExecutor() {
     syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
     syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
   });
-  for (const monitor of [openLiquidityV2ImxTradeMonitor, openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor,
+  for (const monitor of [openLiquidityV2CrvTradeMonitor, openLiquidityV2ArbTradeMonitor,
     ...Array.from(liveZonePairs.values(), pair => pair.monitor)]) {
     monitor.configureTradeExecutor({
       supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
@@ -216,15 +207,6 @@ function configureDecentraderTradeExecutor() {
       syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
     });
   }
-  openLiquidityV2SolTradeMonitor.configureTradeExecutor({
-    supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
-    getClosedPositionResult: (market, direction, identity) => client.getClosedPositionResult(market, direction, identity),
-    getAccountSnapshot: (markets: string[]) => client.getAccountSnapshot(markets),
-    getStatefulOrderCapacity: (market: string) => client.getStatefulOrderCapacity(market),
-    placeOrder: (alert: any, execution?: any) => client.placeOrder(alert, execution),
-    syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
-    syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
-  });
   openLiquidityV2ZecTradeMonitor.configureTradeExecutor({
     supportsEntrySubmissionCheckpoint: client.supportsEntrySubmissionCheckpoint === true,
     getClosedPositionResult: (market, direction, identity) => client.getClosedPositionResult(market, direction, identity),
@@ -234,42 +216,20 @@ function configureDecentraderTradeExecutor() {
     syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
     syncTrailingStop: (alert, options) => client.syncTrailingStop(alert, options)
   });
-  openLiquidityV2GoldIntrusionMonitor.configureTradeExecutor({
-    getAccountSnapshot: (markets: string[]) => client.getAccountSnapshot(markets),
-    getStatefulOrderCapacity: (market: string) => client.getStatefulOrderCapacity(market),
-    placeOrder: (alert: any) => client.placeOrder(alert),
-    syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
-    syncTrailingStop: (alert: any) => client.syncTrailingStop(alert)
-  });
-  openLiquidityV2SilverIntrusionMonitor.configureTradeExecutor({
-    getAccountSnapshot: (markets: string[]) => client.getAccountSnapshot(markets),
-    getStatefulOrderCapacity: (market: string) => client.getStatefulOrderCapacity(market),
-    placeOrder: (alert: any) => client.placeOrder(alert),
-    syncTakeProfits: (alert: any) => client.syncTakeProfits(alert),
-    syncTrailingStop: (alert: any) => client.syncTrailingStop(alert)
-  });
   shadowFractalMonitor.configureEntryHandler('BTC-USD', decentraderGapMonitor);
   shadowFractalMonitor.configureEntryHandler('ETH-USD', openLiquidityV2EthTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('INJ-USD', openLiquidityV2InjTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('WLD-USD', openLiquidityV2WldTradeMonitor);
-  shadowFractalMonitor.configureEntryHandler('IMX-USD', openLiquidityV2ImxTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('CRV-USD', openLiquidityV2CrvTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('ARB-USD', openLiquidityV2ArbTradeMonitor);
-  shadowFractalMonitor.configureEntryHandler('SOL-USD', openLiquidityV2SolTradeMonitor);
   shadowFractalMonitor.configureEntryHandler('ZEC-USD', openLiquidityV2ZecTradeMonitor);
-  shadowFractalMonitor.configureEntryHandler('PAXG-USD', openLiquidityV2GoldIntrusionMonitor);
-  shadowFractalMonitor.configureEntryHandler('XAG-USD', openLiquidityV2SilverIntrusionMonitor);
   btcManualTradeOverrideMonitor.configureEntryHandler(decentraderGapMonitor);
   manualTradeOverrideMonitorForMarket('ETH-USD')?.configureEntryHandler(openLiquidityV2EthTradeMonitor);
   manualTradeOverrideMonitorForMarket('INJ-USD')?.configureEntryHandler(openLiquidityV2InjTradeMonitor);
   manualTradeOverrideMonitorForMarket('WLD-USD')?.configureEntryHandler(openLiquidityV2WldTradeMonitor);
-  manualTradeOverrideMonitorForMarket('IMX-USD')?.configureEntryHandler(openLiquidityV2ImxTradeMonitor);
   manualTradeOverrideMonitorForMarket('CRV-USD')?.configureEntryHandler(openLiquidityV2CrvTradeMonitor);
   manualTradeOverrideMonitorForMarket('ARB-USD')?.configureEntryHandler(openLiquidityV2ArbTradeMonitor);
-  manualTradeOverrideMonitorForMarket('SOL-USD')?.configureEntryHandler(openLiquidityV2SolTradeMonitor);
   manualTradeOverrideMonitorForMarket('ZEC-USD')?.configureEntryHandler(openLiquidityV2ZecTradeMonitor);
-  manualTradeOverrideMonitorForMarket('PAXG-USD')?.configureEntryHandler(openLiquidityV2GoldIntrusionMonitor);
-  manualTradeOverrideMonitorForMarket('XAG-USD')?.configureEntryHandler(openLiquidityV2SilverIntrusionMonitor);
 }
 
 async function initializeExchanges() {
@@ -311,12 +271,8 @@ initializeExchanges()
     openLiquidityV2BtcIntrusionMonitor.startBtcSpotCloseShadow();
     openLiquidityV2EthCollector.start(30_000);
     openLiquidityV2InjCollector.start(60_000);
-    openLiquidityV2SolCollector.start(120_000);
-    openLiquidityV2GoldCollector.start(135_000);
-    openLiquidityV2SilverCollector.start(195_000);
     openLiquidityV2ZecCollector.start(285_000);
     openLiquidityV2WldCollector.start(420_000);
-    openLiquidityV2ImxCollector.start(510_000);
     openLiquidityV2CrvCollector.start(585_000);
     openLiquidityV2ArbCollector.start(675_000);
     coinGlassEthWhaleCollector.configureObservationProvider(async () => {
@@ -339,16 +295,6 @@ initializeExchanges()
       };
     });
     coinGlassInjWhaleCollector.start(90_000);
-    coinGlassSolWhaleCollector.configureObservationProvider(async () => {
-      const payload = await openLiquidityV2SolCollector.getPayload();
-      const frame = payload.frames?.[payload.frames.length - 1];
-      return {
-        frameTimestamp: frame?.t,
-        currentPrice: Number(frame?.price),
-        gap: payload.gaps?.[payload.gaps.length - 1]
-      };
-    });
-    coinGlassSolWhaleCollector.start(150_000);
     coinGlassZecWhaleCollector.configureObservationProvider(async () => {
       const payload = await openLiquidityV2ZecCollector.getPayload();
       const frame = payload.frames?.[payload.frames.length - 1];
@@ -365,11 +311,6 @@ initializeExchanges()
       return { frameTimestamp: frame?.t, currentPrice: Number(frame?.price), gap: payload.gaps?.[payload.gaps.length - 1] };
     });
     coinGlassWldWhaleCollector.start(450_000);
-    coinGlassImxWhaleCollector.configureObservationProvider(async () => {
-      const payload = await openLiquidityV2ImxCollector.getPayload();
-      const frame = payload.frames?.[payload.frames.length - 1];
-      return { frameTimestamp: frame?.t, currentPrice: Number(frame?.price), gap: payload.gaps?.[payload.gaps.length - 1] };
-    });
     coinGlassCrvWhaleCollector.configureObservationProvider(async () => {
       const payload = await openLiquidityV2CrvCollector.getPayload();
       const frame = payload.frames?.[payload.frames.length - 1];
@@ -380,23 +321,23 @@ initializeExchanges()
       const frame = payload.frames?.[payload.frames.length - 1];
       return { frameTimestamp: frame?.t, currentPrice: Number(frame?.price), gap: payload.gaps?.[payload.gaps.length - 1] };
     });
-    coinGlassImxWhaleCollector.start(540_000);
     coinGlassCrvWhaleCollector.start(615_000);
     coinGlassArbWhaleCollector.start(705_000);
     openLiquidityV2BtcIntrusionMonitor.start(15_000);
     openLiquidityV2EthTradeMonitor.start(75_000);
     openLiquidityV2InjTradeMonitor.start(105_000);
-    openLiquidityV2GoldIntrusionMonitor.start(165_000);
-    openLiquidityV2SilverIntrusionMonitor.start(225_000);
-    openLiquidityV2SolTradeMonitor.start(255_000);
     openLiquidityV2ZecTradeMonitor.start(345_000);
     openLiquidityV2WldTradeMonitor.start(465_000);
-    openLiquidityV2ImxTradeMonitor.start(555_000);
     openLiquidityV2CrvTradeMonitor.start(630_000);
     openLiquidityV2ArbTradeMonitor.start(720_000);
     for (const [market, pair] of liveZonePairs) pair.monitor.start(market === 'DOGE-USD' ? 20000 : 35000);
     binanceHourlyCloseFeed.start();
-    [...manualTradeOverrideMonitors.values()].forEach((monitor, index) => monitor.start(30_000 + index * 5_000));
+    // Keep the original stagger when an earlier market is retired.
+    const manualDelays = new Map([
+      ['BTC-USD', 30_000], ['ETH-USD', 35_000], ['INJ-USD', 40_000], ['WLD-USD', 45_000],
+      ['ZEC-USD', 55_000], ['CRV-USD', 75_000], ['ARB-USD', 80_000]
+    ]);
+    manualTradeOverrideMonitors.forEach((monitor, market) => monitor.start(manualDelays.get(market)));
     shadowFractalMonitor.start(390_000);
   })
   .catch((err) => {
@@ -407,6 +348,13 @@ initializeExchanges()
 // ================= ROUTER =================
 
 const router: Router = express.Router();
+router.use(['/decentrader', '/open-liquidity/v2', '/research'], (req, res, next) => {
+  const values = [req.query.source, req.query.market, req.query.symbol, req.body?.market, req.body?.symbol];
+  if (values.flat().some(retiredInstrument)) {
+    return res.status(410).send({ error: 'This market is no longer available on Decentrader.' });
+  }
+  next();
+});
 router.use((req, res, next) => {
   if ([req.query.market, req.body?.market, req.body?.symbol].some(optionalZoneInstrument)) {
     const market = String(req.query.market || req.body?.market || req.body?.symbol).toUpperCase();
@@ -711,7 +659,7 @@ router.get('/research/binance-daily-fractals', async (req, res) => {
     if (!isDailyFractalMarket(market)) {
       return res.status(400).send({
         ok: false,
-        error: 'Daily fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, CRV-USD, ARB-USD, PAXG-USD and XAG-USD.'
+        error: 'Daily fractal history supports BTC-USD, ETH-USD, INJ-USD, ZEC-USD, WLD-USD, CRV-USD, ARB-USD, DOGE-USD and PEPE-USD.'
       });
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -737,7 +685,7 @@ router.get('/research/binance-weekly-fractals', async (req, res) => {
     if (!isDailyFractalMarket(market)) {
       return res.status(400).send({
         ok: false,
-        error: 'Weekly fractal history supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, CRV-USD, ARB-USD, PAXG-USD and XAG-USD.'
+        error: 'Weekly fractal history supports BTC-USD, ETH-USD, INJ-USD, ZEC-USD, WLD-USD, CRV-USD, ARB-USD, DOGE-USD and PEPE-USD.'
       });
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -838,13 +786,9 @@ function openLiquidityV2CollectorForMarket(market: string) {
   if (market === 'ETH-USD') return openLiquidityV2EthCollector;
   if (market === 'INJ-USD') return openLiquidityV2InjCollector;
   if (market === 'WLD-USD') return openLiquidityV2WldCollector;
-  if (market === 'IMX-USD') return openLiquidityV2ImxCollector;
   if (market === 'CRV-USD') return openLiquidityV2CrvCollector;
   if (market === 'ARB-USD') return openLiquidityV2ArbCollector;
-  if (market === 'SOL-USD') return openLiquidityV2SolCollector;
   if (market === 'ZEC-USD') return openLiquidityV2ZecCollector;
-  if (market === 'PAXG-USD') return openLiquidityV2GoldCollector;
-  if (market === 'XAG-USD') return openLiquidityV2SilverCollector;
   return undefined;
 }
 
@@ -854,13 +798,9 @@ function openLiquidityV2MonitorForMarket(market: string) {
   if (market === 'ETH-USD') return openLiquidityV2EthTradeMonitor;
   if (market === 'INJ-USD') return openLiquidityV2InjTradeMonitor;
   if (market === 'WLD-USD') return openLiquidityV2WldTradeMonitor;
-  if (market === 'IMX-USD') return openLiquidityV2ImxTradeMonitor;
   if (market === 'CRV-USD') return openLiquidityV2CrvTradeMonitor;
   if (market === 'ARB-USD') return openLiquidityV2ArbTradeMonitor;
-  if (market === 'SOL-USD') return openLiquidityV2SolTradeMonitor;
   if (market === 'ZEC-USD') return openLiquidityV2ZecTradeMonitor;
-  if (market === 'PAXG-USD') return openLiquidityV2GoldIntrusionMonitor;
-  if (market === 'XAG-USD') return openLiquidityV2SilverIntrusionMonitor;
   return undefined;
 }
 
@@ -868,10 +808,8 @@ function openLiquidityV2CoinGlassForMarket(market: string) {
   if (market === 'ETH-USD') return coinGlassEthWhaleCollector;
   if (market === 'INJ-USD') return coinGlassInjWhaleCollector;
   if (market === 'WLD-USD') return coinGlassWldWhaleCollector;
-  if (market === 'IMX-USD') return coinGlassImxWhaleCollector;
   if (market === 'CRV-USD') return coinGlassCrvWhaleCollector;
   if (market === 'ARB-USD') return coinGlassArbWhaleCollector;
-  if (market === 'SOL-USD') return coinGlassSolWhaleCollector;
   if (market === 'ZEC-USD') return coinGlassZecWhaleCollector;
   return undefined;
 }
@@ -902,7 +840,7 @@ router.get('/open-liquidity/v2/status', async (req, res) => {
   if (!collector) {
     return res.status(400).send({
       ok: false,
-      error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, CRV-USD, ARB-USD, PAXG-USD and XAG-USD.'
+      error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, ZEC-USD, WLD-USD, CRV-USD, ARB-USD, DOGE-USD and PEPE-USD.'
     });
   }
   const monitor = openLiquidityV2MonitorForMarket(market);
@@ -931,7 +869,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
     if (!collector) {
       return res.status(400).send({
         ok: false,
-        error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, SOL-USD, ZEC-USD, WLD-USD, IMX-USD, CRV-USD, ARB-USD, PAXG-USD and XAG-USD.'
+        error: 'Open Liquidity V2 supports BTC-USD, ETH-USD, INJ-USD, ZEC-USD, WLD-USD, CRV-USD, ARB-USD, DOGE-USD and PEPE-USD.'
       });
     }
     const payload = await collector.getPayload();
@@ -970,10 +908,6 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
             note:
               market === 'BTC-USD'
                 ? 'BTC_ENTRY_MODE accepts a comma-separated list of automatic modes (e.g. atr-purple,atr-purple-plus); manual and off are standalone. Green uses a Spot intrusion and gap break; Purple adds a Daily break. ATR requires a directional dYdX body >= 2x prior 14-hour Spot ATR. ATR Purple+ requires the first regular Purple after a confirmed same-direction ATR Purple loss. Automatic entries keep the dYdX signal-open SL, Yellow-gated trailing and no TPs.'
-                : market === 'PAXG-USD'
-                ? 'GOLD Public Perp V2 uses a causal Binance XAUUSDT Futures liquidation-cohort reconstruction with PAXG confirmation. Visual intrusions, filtered confirmations and SMTP Delay history are monitored identically to the crypto pairs. When explicitly enabled, filtered Gold intrusions are independently managed on dYdX PAXG-USD with the shared risk, fractal SL and TP settings.'
-                : market === 'XAG-USD'
-                  ? 'SILVER Public Perp V2 uses a causal Binance XAGUSDT Futures liquidation-cohort reconstruction. Filtered intrusions and SMTP Delay history use the shared candle and taker-delta rules; live execution is independently managed on dYdX XAG-USD with the shared dollar-risk, Williams-fractal SL and TP settings.'
                   : purpleLineSetupForMarket(market)
                   ? `${asset}_ENTRY_MODE accepts a comma-separated list of automatic modes (e.g. atr-purple,atr-purple-plus); manual and off are standalone. The first matching mode wins. Automatic entries use dYdX signal-open SL, fractal sizing and Yellow-gated trailing without TPs.`
                   : `${asset} Public Perp V2 uses a causal Binance Spot liquidation-cohort reconstruction. Visual intrusions are monitored with the shared Delay filter and, when enabled, managed independently on dYdX ${market} with the shared risk, fractal SL and TP environment settings.`
@@ -989,7 +923,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
           : coinGlassWhaleLevels.minUsd,
         maxDistanceUsd: Number.isFinite(configuredMaxDistanceUsd) && configuredMaxDistanceUsd > 0
           ? configuredMaxDistanceUsd
-          : market === 'ETH-USD' ? 15 : market === 'INJ-USD' ? 0.05 : market === 'SOL-USD' ? 1 : market === 'ZEC-USD' ? 5 : market === 'WLD-USD' ? 0.025 : market === 'IMX-USD' ? 0.01 : market === 'CRV-USD' ? 0.005 : market === 'ARB-USD' ? 0.01 : market === 'XAG-USD' ? 0.5 : 200,
+          : market === 'ETH-USD' ? 15 : market === 'INJ-USD' ? 0.05 : market === 'ZEC-USD' ? 5 : market === 'WLD-USD' ? 0.025 : market === 'CRV-USD' ? 0.005 : market === 'ARB-USD' ? 0.01 : 200,
         longDurationHours: Number.isFinite(configuredLongDurationHours) && configuredLongDurationHours > 0
           ? configuredLongDurationHours
           : 14 * 24

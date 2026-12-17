@@ -10,8 +10,6 @@ export const PURPLE_LINE_SETUPS = {
     modelVersion: 'binance-spot-inj-liquidation-cohorts-v2.1', enabledEnv: 'INJ_ENTRY_MODE' },
   'WLD-USD': { asset: 'WLD', symbol: 'WLDUSDT', priceStepUsd: 0.005,
     modelVersion: 'binance-spot-wld-liquidation-cohorts-v2.1', enabledEnv: 'WLD_ENTRY_MODE' },
-  'IMX-USD': { asset: 'IMX', symbol: 'IMXUSDT', priceStepUsd: 0.002,
-    modelVersion: 'binance-spot-imx-liquidation-cohorts-v2.1', enabledEnv: 'IMX_ENTRY_MODE' },
   'CRV-USD': { asset: 'CRV', symbol: 'CRVUSDT', priceStepUsd: 0.001,
     modelVersion: 'binance-spot-crv-liquidation-cohorts-v2.1', enabledEnv: 'CRV_ENTRY_MODE' },
   'ARB-USD': { asset: 'ARB', symbol: 'ARBUSDT', priceStepUsd: 0.002,
@@ -20,9 +18,6 @@ export const PURPLE_LINE_SETUPS = {
     modelVersion: 'binance-spot-doge-liquidation-cohorts-v2.1', enabledEnv: 'DOGE_ZONE_LIVE_ENABLED' },
   'PEPE-USD': { asset: 'PEPE', symbol: 'PEPEUSDT', priceStepUsd: 0.000000005,
     modelVersion: 'binance-spot-pepe-liquidation-cohorts-v2.1', enabledEnv: 'PEPE_ZONE_LIVE_ENABLED' },
-  'SOL-USD': { asset: 'SOL', symbol: 'SOLUSDT', priceStepUsd: 0.1,
-    modelVersion: 'binance-spot-sol-liquidation-cohorts-v2.1',
-    enabledEnv: 'OPEN_LIQUIDITY_V2_SOL_GAP_DAILY_ENTRY_ENABLED' },
   'ZEC-USD': { asset: 'ZEC', symbol: 'ZECUSDT', priceStepUsd: 1,
     modelVersion: 'binance-spot-zec-liquidation-cohorts-v2.1',
     enabledEnv: 'OPEN_LIQUIDITY_V2_ZEC_GAP_DAILY_ENTRY_ENABLED' }

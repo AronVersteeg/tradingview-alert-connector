@@ -3,8 +3,8 @@ import os from 'os';
 import path from 'path';
 import { LiquidityObservationArchive, archiveSourceCandles, archiveIntrusionEvidence } from '../src/services/liquidityObservationArchive';
 import { ReplicaGapArchive, readGapArchiveMonth } from '../src/services/replicaGapArchive';
-import { openLiquidityV2BtcCollector, openLiquidityV2EthCollector, openLiquidityV2InjCollector, openLiquidityV2SolCollector,
-  openLiquidityV2ZecCollector, openLiquidityV2WldCollector, openLiquidityV2GoldCollector, openLiquidityV2SilverCollector, buildReplicaSnapshots } from '../src/services/openLiquidityV2Replica';
+import { openLiquidityV2BtcCollector, openLiquidityV2EthCollector, openLiquidityV2InjCollector,
+  openLiquidityV2ZecCollector, openLiquidityV2WldCollector, openLiquidityV2CrvCollector, openLiquidityV2ArbCollector, buildReplicaSnapshots } from '../src/services/openLiquidityV2Replica';
 
 const base = Date.parse('2026-08-19T00:00:00Z'), hour = 3_600_000;
 const identity = { market: 'BTC-USD', symbol: 'BTCUSDT', source: 'binance-spot', modelVersion: 'archive-test' };
@@ -162,11 +162,11 @@ describe('Durable, independent liquidity evidence archive', () => {
 
   test('every pair has its own source identity, model parameters and archive regardless of auto trading', () => {
     const collectors = [openLiquidityV2BtcCollector, openLiquidityV2EthCollector, openLiquidityV2InjCollector,
-      openLiquidityV2SolCollector, openLiquidityV2ZecCollector, openLiquidityV2WldCollector, openLiquidityV2GoldCollector, openLiquidityV2SilverCollector];
+      openLiquidityV2ZecCollector, openLiquidityV2WldCollector, openLiquidityV2CrvCollector, openLiquidityV2ArbCollector];
     const locations = collectors.map(collector => collector.observationArchive());
     expect(new Set(locations.map(location => location.directory)).size).toBe(collectors.length);
-    expect(locations.map(location => location.identity.market)).toEqual(['BTC-USD', 'ETH-USD', 'INJ-USD', 'SOL-USD', 'ZEC-USD', 'WLD-USD', 'PAXG-USD', 'XAG-USD']);
+    expect(locations.map(location => location.identity.market)).toEqual(['BTC-USD', 'ETH-USD', 'INJ-USD', 'ZEC-USD', 'WLD-USD', 'CRV-USD', 'ARB-USD']);
     expect(locations.every(location => location.identity.cohortWindowHours === 8760 && location.identity.priceStepUsd! > 0)).toBe(true);
-    expect(locations.slice(-2).every(location => location.identity.source === 'binance-futures')).toBe(true);
+    expect(locations.every(location => location.identity.source === 'binance-spot')).toBe(true);
   });
 });

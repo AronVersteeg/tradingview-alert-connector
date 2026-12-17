@@ -1,7 +1,7 @@
 import { comparableRetestDelta, compareRetestWithExecution } from './retest-comparison.mjs?v=execution-reconciliation-1';
 
 const root = document.getElementById('btcTradeReplay');
-const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
+const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
 const market = markets.get(new URLSearchParams(location.search).get('source'));
 if (root && market) init(market);
 
@@ -46,11 +46,11 @@ function init(market) {
     'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' }, zone: { name: 'Zone', color: '#81caf0' } };
   const comboPresets = {
     BTC: 'atr-purple-plus,atr-purple,atr', ZEC: 'atr-purple,green,atr-purple-plus',
-    DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
-    IMX: 'atr,green', ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
+    DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'green,purple', CRV: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
+    ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
   };
-  const zonePresets = { BTC: 'atr', ETH: 'atr', ZEC: 'purple', WLD: 'atr,purple', IMX: 'green,purple',
-    CRV: 'purple', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'atr-purple,atr', SOL: 'atr-purple-plus,atr-purple,atr', INJ: 'purple' };
+  const zonePresets = { BTC: 'atr', ETH: 'atr', ZEC: 'purple', WLD: 'atr,purple',
+    CRV: 'purple', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'atr-purple,atr', INJ: 'purple' };
   const selections = { combo: comboPresets[asset], zone: zonePresets[asset] };
   const usesModes = value => value === 'combo' || value === 'zone';
   const strategyName = () => strategies[strategy].name;

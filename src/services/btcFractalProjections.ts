@@ -77,11 +77,9 @@ export class BtcFractalProjectionFeed {
 
 export const btcFractalProjectionFeed = new BtcFractalProjectionFeed();
 export const ethFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'ETH-USD');
-export const solFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'SOL-USD');
 export const zecFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'ZEC-USD');
 export const injFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'INJ-USD');
 export const wldFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'WLD-USD');
-export const imxFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'IMX-USD');
 export const crvFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'CRV-USD');
 export const arbFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'ARB-USD');
 export const dogeFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'DOGE-USD');

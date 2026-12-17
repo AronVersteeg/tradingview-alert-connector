@@ -120,7 +120,7 @@ test('loads and caches only valid specs for the requested market; never falls ba
     data: { markets: {
       'BTC-USD': btcTerms,
       'CRV-USD': { initialMarginFraction: '0.1', stepSize: '10' },
-      'SOL-USD': { initialMarginFraction: '0.05', stepSize: '0.1' },
+      'INJ-USD': { initialMarginFraction: '0.05', stepSize: '0.1' },
       ...(config?.params?.ticker === 'ZEC-USD' && { 'ZEC-USD': { initialMarginFraction: '0.1', stepSize: 'bad' } })
     } }
   }));
@@ -128,10 +128,10 @@ test('loads and caches only valid specs for the requested market; never falls ba
     const crv = loadRetestMarketTerms('CRV-USD');
     expect(loadRetestMarketTerms('CRV-USD')).toBe(crv);
     await expect(crv).resolves.toMatchObject({ initialMarginFraction: 0.1, stepSize: 10 });
-    await expect(loadRetestMarketTerms('SOL-USD')).resolves.toMatchObject({ initialMarginFraction: 0.05, stepSize: 0.1 });
+    await expect(loadRetestMarketTerms('INJ-USD')).resolves.toMatchObject({ initialMarginFraction: 0.05, stepSize: 0.1 });
     await expect(loadRetestMarketTerms('ZEC-USD')).rejects.toThrow('Invalid dYdX market terms for ZEC-USD');
     await expect(loadRetestMarketTerms('WLD-USD')).rejects.toThrow('Invalid dYdX market terms for WLD-USD');
-    expect(request.mock.calls.map(([, config]) => config?.params?.ticker)).toEqual(['CRV-USD', 'SOL-USD', 'ZEC-USD', 'WLD-USD']);
+    expect(request.mock.calls.map(([, config]) => config?.params?.ticker)).toEqual(['CRV-USD', 'INJ-USD', 'ZEC-USD', 'WLD-USD']);
   } finally {
     request.mockRestore();
   }

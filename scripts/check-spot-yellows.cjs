@@ -38,7 +38,7 @@ function yellowPixels(buffer, x) {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const results = [];
   try {
-    for (const asset of ['BTC', 'ETH', 'SOL', 'ZEC']) for (const mobile of [false, true]) {
+    for (const asset of ['BTC', 'ETH', 'ZEC']) for (const mobile of [false, true]) {
       let now = day + 8 * HOUR + 5000;
       const market = `${asset}-USD`, symbol = `${asset}USDT`, slug = asset.toLowerCase(), errors = [], writes = [], foreign = [];
       const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
@@ -49,7 +49,7 @@ function yellowPixels(buffer, x) {
         if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method())) { writes.push(req.method()); return route.abort(); }
         if (url.pathname === '/decentrader/map') return route.fulfill({ contentType: 'text/html', body: html });
         if (url.origin === new URL(base).origin && url.pathname.startsWith('/assets/')) return route.continue();
-        if (/\/(btc|eth|sol|zec)-(spot-|intrusion-)/.test(url.pathname) && !url.pathname.startsWith(`/open-liquidity/v2/${slug}-`)) foreign.push(req.url());
+        if (/\/(btc|eth|zec)-(spot-|intrusion-)/.test(url.pathname) && !url.pathname.startsWith(`/open-liquidity/v2/${slug}-`)) foreign.push(req.url());
         if (url.pathname.endsWith(`/${slug}-spot-candles`)) return route.fulfill({ json: { symbol, venue: 'Binance Spot', interval: '1h', fetchedAt: iso(now), candles: candleRows(now), hasMore: false } });
         if (url.pathname === '/open-liquidity/v2/liquidity-timelapse') {
           if (url.searchParams.get('market') !== market) foreign.push(req.url());

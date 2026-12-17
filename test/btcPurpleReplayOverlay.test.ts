@@ -58,7 +58,7 @@ describe('BTC Green visual-only backfill', () => {
 });
 
 describe('Market-specific Green backfills', () => {
-  test.each([['ETH',212],['SOL',297],['ZEC',330]])('%s loads only its own Spot replay', (asset,count) => {
+  test.each([['ETH',212],['ZEC',330]])('%s loads only its own Spot replay', (asset,count) => {
     const market = `${asset}-USD`, symbol = `${asset}USDT`;
     const history = require(`../public/btc-spot-chart/${String(asset).toLowerCase()}-green-replay.json`);
     const replay = readReplay(history,'green',symbol);

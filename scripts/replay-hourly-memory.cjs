@@ -87,8 +87,8 @@ for (const monitor of checkers) {
 const feed = Object.fromEntries(Object.values(candles).filter(x => x instanceof candles.BinanceSpotChartFeed)
   .map(x => [x.symbol, x]));
 const selectedReads = { score: 0, stale: 0, indexer: 0 };
-const basePrices = {BTCUSDT:80000,ETHUSDT:3000,ZECUSDT:400,SOLUSDT:160,INJUSDT:23,
-  WLDUSDT:2,IMXUSDT:1.5,CRVUSDT:.7,ARBUSDT:.8,XAUUSDT:3700,PAXGUSDT:3700,XAGUSDT:34};
+const basePrices = {BTCUSDT:80000,ETHUSDT:3000,ZECUSDT:400,INJUSDT:23,
+  WLDUSDT:2,CRVUSDT:.7,ARBUSDT:.8};
 const currentHour = () => Math.floor(clock / H) * H;
 function rawRow(symbol, t) {
   const i = t / H, base = basePrices[symbol];

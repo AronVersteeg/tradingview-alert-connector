@@ -7,7 +7,7 @@ import { freshEthGapDailySignal } from '../src/services/ethGapDailyEntry';
 describe('durable, short-interruption purple continuity', () => {
   const close = Date.parse('2026-10-31T14:00:00Z');
   let directory: string, file: string, active: boolean, monitors: PurpleLineContinuity[];
-  const make = (market: 'ETH-USD' | 'SOL-USD' = 'SOL-USD') => {
+  const make = (market: 'ETH-USD' | 'ZEC-USD' = 'ZEC-USD') => {
     const monitor = new PurpleLineContinuity(market, file, () => active); monitors.push(monitor); return monitor;
   };
   beforeEach(() => {

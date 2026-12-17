@@ -35,7 +35,7 @@ export function parseSpotChartCandles(rows: unknown[], nowMs = Date.now()): Spot
 }
 
 export type SpotChartPage = {
-  symbol: 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
+  symbol: 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
   venue: 'Binance Spot';
   interval: '1h';
   fetchedAt: string;
@@ -46,7 +46,7 @@ export type SpotChartPage = {
 // Shared read-only Spot data: bounded memory, no disk writes or trading callbacks.
 export class BinanceSpotChartFeed {
   constructor(readonly symbol: SpotChartPage['symbol'] = 'BTCUSDT') {
-    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol)) throw new Error('Unsupported Spot chart symbol');
+    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'ZECUSDT', 'WLDUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol)) throw new Error('Unsupported Spot chart symbol');
   }
   private cache = new Map<number, { expiresAt: number; page: SpotChartPage }>();
   private pending = new Map<number, Promise<SpotChartPage>>();
@@ -96,11 +96,9 @@ export class BinanceSpotChartFeed {
 
 export const binanceSpotChartFeed = new BinanceSpotChartFeed();
 export const ethSpotChartFeed = new BinanceSpotChartFeed('ETHUSDT');
-export const solSpotChartFeed = new BinanceSpotChartFeed('SOLUSDT');
 export const zecSpotChartFeed = new BinanceSpotChartFeed('ZECUSDT');
 export const injSpotChartFeed = new BinanceSpotChartFeed('INJUSDT');
 export const wldSpotChartFeed = new BinanceSpotChartFeed('WLDUSDT');
-export const imxSpotChartFeed = new BinanceSpotChartFeed('IMXUSDT');
 export const crvSpotChartFeed = new BinanceSpotChartFeed('CRVUSDT');
 export const arbSpotChartFeed = new BinanceSpotChartFeed('ARBUSDT');
 export const dogeSpotChartFeed = new BinanceSpotChartFeed('DOGEUSDT');

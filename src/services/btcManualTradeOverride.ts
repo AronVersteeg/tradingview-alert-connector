@@ -105,7 +105,7 @@ export function btcManualTriggerTimestampNl(signalCandleStartedAt: string): stri
 
 export type ManualTradeOverrideConfig = {
   market: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'ZEC' | 'WLD' | 'CRV' | 'ARB';
   symbol: string;
   spot?: true;
   stateFileEnv: string;
@@ -117,11 +117,7 @@ const MANUAL_OVERRIDE_CONFIGS: ManualTradeOverrideConfig[] = [
   { market: 'ETH-USD', asset: 'ETH', symbol: 'ETHUSDT', stateFileEnv: 'ETH_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'eth-manual-trade-override.json' },
   { market: 'INJ-USD', asset: 'INJ', symbol: 'INJUSDT', stateFileEnv: 'INJ_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'inj-manual-trade-override.json' },
   { market: 'WLD-USD', asset: 'WLD', symbol: 'WLDUSDT', stateFileEnv: 'WLD_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'wld-manual-trade-override.json' },
-  { market: 'SOL-USD', asset: 'SOL', symbol: 'SOLUSDT', stateFileEnv: 'SOL_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'sol-manual-trade-override.json' },
   { market: 'ZEC-USD', asset: 'ZEC', symbol: 'ZECUSDT', stateFileEnv: 'ZEC_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'zec-manual-trade-override.json' },
-  { market: 'PAXG-USD', asset: 'GOLD', symbol: 'XAUUSDT', stateFileEnv: 'GOLD_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'gold-manual-trade-override.json' },
-  { market: 'XAG-USD', asset: 'SILVER', symbol: 'XAGUSDT', stateFileEnv: 'SILVER_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'silver-manual-trade-override.json' },
-  { market: 'IMX-USD', asset: 'IMX', symbol: 'IMXUSDT', spot: true, stateFileEnv: 'IMX_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'imx-manual-trade-override.json' },
   { market: 'CRV-USD', asset: 'CRV', symbol: 'CRVUSDT', spot: true, stateFileEnv: 'CRV_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'crv-manual-trade-override.json' },
   { market: 'ARB-USD', asset: 'ARB', symbol: 'ARBUSDT', spot: true, stateFileEnv: 'ARB_MANUAL_TRADE_OVERRIDE_FILE', stateFileName: 'arb-manual-trade-override.json' }
 ];

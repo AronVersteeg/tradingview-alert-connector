@@ -1,6 +1,6 @@
 # Per-Pair Entry Modes
 
-ARB, BTC, CRV, ETH, IMX, INJ, SOL, WLD and ZEC each have an independent selector:
+ARB, BTC, CRV, ETH, INJ, WLD and ZEC each have an independent selector:
 
 | Pair | Environment variable |
 | --- | --- |
@@ -9,8 +9,6 @@ ARB, BTC, CRV, ETH, IMX, INJ, SOL, WLD and ZEC each have an independent selector
 | ARB | `ARB_ENTRY_MODE` |
 | ETH | `ETH_ENTRY_MODE` |
 | INJ | `INJ_ENTRY_MODE` |
-| IMX | `IMX_ENTRY_MODE` |
-| SOL | `SOL_ENTRY_MODE` |
 | WLD | `WLD_ENTRY_MODE` |
 | ZEC | `ZEC_ENTRY_MODE` |
 
@@ -31,30 +29,29 @@ For example, to retain the three currently used Green entry models explicitly:
 
 ```dotenv
 ETH_ENTRY_MODE=green
-SOL_ENTRY_MODE=green
 ZEC_ENTRY_MODE=green
 ```
 
-Automatic modes can be combined with commas, for example `IMX_ENTRY_MODE=green,atr-purple`.
+Automatic modes can be combined with commas, for example `CRV_ENTRY_MODE=green,atr-purple`.
 The first matching mode wins and no position is duplicated. `manual` and `off` must stand alone.
 Use Save and deploy in Render; these are process environment settings, not a
 dashboard toggle. This code change does not write production environment values.
 
 ## Compatibility And Kill Switches
 
-When an ETH/SOL/ZEC selector is absent or blank, the existing
+When an ETH/ZEC selector is absent or blank, the existing
 `OPEN_LIQUIDITY_V2_<PAIR>_GAP_DAILY_ENTRY_ENABLED` boolean still selects Green
 when true; otherwise the selector reports Manual fallback. Legacy Delay/Shadow
 routing keeps its pre-selector behavior while the new selector is absent.
 An explicit selector overrides that old entry boolean and excludes legacy
 Delay/Shadow entries, including in Manual and Off. BTC retains its existing
 default of Manual when its selector is absent.
-ARB, CRV, IMX, INJ and WLD default to `off` with no legacy entry fallback; this preserves
+ARB, CRV, INJ and WLD default to `off` with no legacy entry fallback; this preserves
 monitoring and protection of existing positions. To make new entries eligible,
 explicitly select a mode and enable the pair's auto-trade switch.
 
 The existing `OPEN_LIQUIDITY_V2_<PAIR>_AUTO_TRADE_ENABLED` remains the execution
-kill switch for ARB/CRV/ETH/IMX/INJ/SOL/WLD/ZEC. Selecting a mode never overrides
+kill switch for ARB/CRV/ETH/INJ/WLD/ZEC. Selecting a mode never overrides
 an explicit false auto-trade value. BTC retains
 `DECENTRADER_AUTO_TRADE_ENABLED` as its execution master. Automatic entry monitors
 and protective SL/trailing settings must also remain enabled; Manual retains
@@ -93,7 +90,7 @@ The internal automatic Purple setup id remains `purple-green-trail` for all
 pairs; this is not an extra user-facing selector value.
 
 Manual retains its existing planner/source, quarter-body initial SL, TP ladder
-and normal dYdX fractal management. ARB, BTC, CRV and IMX manual triggers use Binance Spot;
+and normal dYdX fractal management. ARB, BTC and CRV manual triggers use Binance Spot;
 the other manual triggers remain Binance Futures. The selector does
 not convert their strategy, source or stop policy into the automatic model.
 

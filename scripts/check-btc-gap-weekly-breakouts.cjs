@@ -104,7 +104,7 @@ function pocPixels(buffer, cross) {
       await context.route('**/*', route => {
         const req = route.request(), target = new URL(req.url());
         if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method())) { writes.push(req.method()); return route.abort(); }
-        if (target.pathname.startsWith('/open-liquidity/v2/') && /\/(btc|eth|sol|zec)-(spot-|intrusion-)/.test(target.pathname) && !target.pathname.startsWith(`/open-liquidity/v2/${asset}-`) || target.pathname === '/decentrader/liquidity-timelapse' ||
+        if (target.pathname.startsWith('/open-liquidity/v2/') && /\/(btc|eth|zec)-(spot-|intrusion-)/.test(target.pathname) && !target.pathname.startsWith(`/open-liquidity/v2/${asset}-`) || target.pathname === '/decentrader/liquidity-timelapse' ||
             asset !== 'btc' && target.pathname.includes('gap-projection-history') || target.pathname === '/decentrader/manual-override' && target.searchParams.get('market') !== market) wrongMarketReads.push(req.url());
         if (target.pathname === '/decentrader/map') return route.fulfill({ contentType: 'text/html', body: html });
         if (target.origin === new URL(url).origin && target.pathname.startsWith('/assets/')) return route.continue();

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { retiredInstrument } from './retiredInstrument';
 import path from 'path';
 
 import { binanceGet, binanceRetryAt } from './binanceHttp';
@@ -28,14 +29,10 @@ const SHADOW_MARKETS: Array<{ market: DailyFractalMarket; asset: string; symbol:
   { market: 'BTC-USD', asset: 'BTC', symbol: 'BTCUSDT' },
   { market: 'ETH-USD', asset: 'ETH', symbol: 'ETHUSDT' },
   { market: 'INJ-USD', asset: 'INJ', symbol: 'INJUSDT' },
-  { market: 'SOL-USD', asset: 'SOL', symbol: 'SOLUSDT' },
   { market: 'ZEC-USD', asset: 'ZEC', symbol: 'ZECUSDT' },
   { market: 'WLD-USD', asset: 'WLD', symbol: 'WLDUSDT' },
-  { market: 'IMX-USD', asset: 'IMX', symbol: 'IMXUSDT' },
   { market: 'CRV-USD', asset: 'CRV', symbol: 'CRVUSDT' },
   { market: 'ARB-USD', asset: 'ARB', symbol: 'ARBUSDT' },
-  { market: 'PAXG-USD', asset: 'GOLD', symbol: 'XAUUSDT' },
-  { market: 'XAG-USD', asset: 'SILVER', symbol: 'XAGUSDT' }
 ];
 
 export type ShadowHourlyCandle = BinanceDailyCandle & {
@@ -319,6 +316,7 @@ export class ShadowFractalMonitor {
 
   getStatus(): any {
     const state = readState();
+    const visible = state.records.filter(record => !retiredInstrument(record.market));
     return {
       ...this.status,
       enabled: this.enabled(),
@@ -327,8 +325,8 @@ export class ShadowFractalMonitor {
       emailEnabled: shadowFractalEmailEnabled(),
       emailConfigured: smtpSettingsFromEnv() !== undefined,
       historyFile: stateFile(),
-      records: state.records.length,
-      recent: state.records.slice(-25).reverse()
+      records: visible.length,
+      recent: visible.slice(-25).reverse()
     };
   }
 

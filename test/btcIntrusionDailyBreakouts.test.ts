@@ -22,7 +22,7 @@ const model = () => ({ symbol: 'BTCUSDT', venue: 'Binance Spot', evaluatedThroug
 ] });
 
 describe('Yellows: saved Spot intrusions without break conditions', () => {
-  test.each(['BTC', 'ETH', 'SOL', 'ZEC'])('%s marks long, short and mixed intrusions once, at their candle closes', asset => {
+  test.each(['BTC', 'ETH', 'ZEC'])('%s marks long, short and mixed intrusions once, at their candle closes', asset => {
     const market = `${asset}-USD`;
     const data = { source: { market, sourceStatuses: [{ name: `Binance Spot ${asset}USDT 1H` }] },
       intrusionBenchmarks: { history: [
@@ -67,7 +67,7 @@ describe('Yellows: saved Spot intrusions without break conditions', () => {
 });
 
 describe('Standalone Binance Spot gap intrusion markers', () => {
-  test.each(['BTC', 'ETH', 'SOL', 'ZEC'])('%s marks a saved intrusion only on a fresh same-hour gap edge close break', asset => {
+  test.each(['BTC', 'ETH', 'ZEC'])('%s marks a saved intrusion only on a fresh same-hour gap edge close break', asset => {
     const market = `${asset}-USD`;
     const data = {
       source: { market, sourceStatuses: [{ name: `Binance Spot ${asset}USDT 1H` }] },
@@ -107,7 +107,7 @@ describe('Standalone Binance Spot gap intrusion markers', () => {
 });
 
 describe('Purple is a raw Green signal and a fresh same-candle Daily break', () => {
-  test.each(['BTC', 'ETH', 'SOL', 'ZEC'])('%s requires all three conditions for both directions', asset => {
+  test.each(['BTC', 'ETH', 'ZEC'])('%s requires all three conditions for both directions', asset => {
     const market = `${asset}-USD`, symbol = `${asset}USDT`;
     const data = { source: { market, sourceStatuses: [{ name: `Binance Spot ${symbol} 1H` }] },
       intrusionBenchmarks: { history: [{ timestamp: alert(2), direction: 'long' },

@@ -98,7 +98,7 @@ describe('BTC annotation-only Futures delta feed', () => {
     expect(locate).not.toHaveBeenCalled(); expect(binanceGet).not.toHaveBeenCalled();
   });
 
-  test.each(['ETHUSDT', 'SOLUSDT'] as const)('%s uses its own Futures source and persistent cache', async symbol => {
+  test.each(['ETHUSDT', 'ZECUSDT'] as const)('%s uses its own Futures source and persistent cache', async symbol => {
     const ethFile = path.join(directory, 'eth.json');
     const btc = new IntrusionFuturesDeltaFeed('BTCUSDT', () => file), eth = new IntrusionFuturesDeltaFeed(symbol, () => ethFile);
     await btc.snapshot([hour]);
