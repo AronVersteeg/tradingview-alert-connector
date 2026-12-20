@@ -1240,17 +1240,8 @@
         <nav class="map-nav-tabs" aria-label="Liquidity pair">
           <a class="map-nav-tab" id="pairTabBtc" href="/decentrader/map">BTC</a>
           <a class="map-nav-tab" id="pairTabEth" href="/decentrader/map?source=open-v2-eth">ETH</a>
-          <a class="map-nav-tab" id="pairTabInj" href="/decentrader/map?source=open-v2-inj">INJ</a>
-          <a class="map-nav-tab" id="pairTabSol" href="/decentrader/map?source=open-v2-sol">SOL</a>
           <a class="map-nav-tab" id="pairTabZec" href="/decentrader/map?source=open-v2-zec">ZEC</a>
-          <a class="map-nav-tab" id="pairTabWld" href="/decentrader/map?source=open-v2-wld">WLD</a>
-          <a class="map-nav-tab" id="pairTabImx" href="/decentrader/map?source=open-v2-imx">IMX</a>
-          <a class="map-nav-tab" id="pairTabCrv" href="/decentrader/map?source=open-v2-crv">CRV</a>
-          <a class="map-nav-tab" id="pairTabArb" href="/decentrader/map?source=open-v2-arb">ARB</a>
           <a class="map-nav-tab" id="pairTabDoge" href="/decentrader/map?source=open-v2-doge">DOGE</a>
-          <a class="map-nav-tab" id="pairTabPepe" href="/decentrader/map?source=open-v2-pepe">PEPE</a>
-          <a class="map-nav-tab" id="pairTabGold" href="/decentrader/map?source=open-v2-gold">Gold</a>
-          <a class="map-nav-tab" id="pairTabSilver" href="/decentrader/map?source=open-v2-silver">Silver</a>
         </nav>
       </div>
       <nav class="map-source-tabs" id="btcSourceTabs" aria-label="BTC data source">
@@ -1960,17 +1951,8 @@
     const pageTitle = document.getElementById('pageTitle');
     const pairTabBtc = document.getElementById('pairTabBtc');
     const pairTabEth = document.getElementById('pairTabEth');
-    const pairTabInj = document.getElementById('pairTabInj');
-    const pairTabSol = document.getElementById('pairTabSol');
     const pairTabZec = document.getElementById('pairTabZec');
-    const pairTabWld = document.getElementById('pairTabWld');
-    const pairTabImx = document.getElementById('pairTabImx');
-    const pairTabCrv = document.getElementById('pairTabCrv');
-    const pairTabArb = document.getElementById('pairTabArb');
     const pairTabDoge = document.getElementById('pairTabDoge');
-    const pairTabPepe = document.getElementById('pairTabPepe');
-    const pairTabGold = document.getElementById('pairTabGold');
-    const pairTabSilver = document.getElementById('pairTabSilver');
     const btcSourceTabs = document.getElementById('btcSourceTabs');
     const sourceTabDecentrader = document.getElementById('sourceTabDecentrader');
     const sourceTabOpenV2 = document.getElementById('sourceTabOpenV2');
@@ -2114,30 +2096,12 @@
     const activePair = isOpenV2 ? openV2Asset : 'BTC';
     pairTabBtc?.classList.toggle('is-active', activePair === 'BTC');
     pairTabEth?.classList.toggle('is-active', activePair === 'ETH');
-    pairTabInj?.classList.toggle('is-active', activePair === 'INJ');
-    pairTabSol?.classList.toggle('is-active', activePair === 'SOL');
     pairTabZec?.classList.toggle('is-active', activePair === 'ZEC');
-    pairTabWld?.classList.toggle('is-active', activePair === 'WLD');
-    pairTabImx?.classList.toggle('is-active', activePair === 'IMX');
-    pairTabCrv?.classList.toggle('is-active', activePair === 'CRV');
-    pairTabArb?.classList.toggle('is-active', activePair === 'ARB');
     pairTabDoge?.classList.toggle('is-active', activePair === 'DOGE');
-    pairTabPepe?.classList.toggle('is-active', activePair === 'PEPE');
-    pairTabGold?.classList.toggle('is-active', activePair === 'GOLD');
-    pairTabSilver?.classList.toggle('is-active', activePair === 'SILVER');
     pairTabBtc?.setAttribute('aria-current', activePair === 'BTC' ? 'page' : 'false');
     pairTabEth?.setAttribute('aria-current', activePair === 'ETH' ? 'page' : 'false');
-    pairTabInj?.setAttribute('aria-current', activePair === 'INJ' ? 'page' : 'false');
-    pairTabSol?.setAttribute('aria-current', activePair === 'SOL' ? 'page' : 'false');
     pairTabZec?.setAttribute('aria-current', activePair === 'ZEC' ? 'page' : 'false');
-    pairTabWld?.setAttribute('aria-current', activePair === 'WLD' ? 'page' : 'false');
-    pairTabImx?.setAttribute('aria-current', activePair === 'IMX' ? 'page' : 'false');
-    pairTabCrv?.setAttribute('aria-current', activePair === 'CRV' ? 'page' : 'false');
-    pairTabArb?.setAttribute('aria-current', activePair === 'ARB' ? 'page' : 'false');
     pairTabDoge?.setAttribute('aria-current', activePair === 'DOGE' ? 'page' : 'false');
-    pairTabPepe?.setAttribute('aria-current', activePair === 'PEPE' ? 'page' : 'false');
-    pairTabGold?.setAttribute('aria-current', activePair === 'GOLD' ? 'page' : 'false');
-    pairTabSilver?.setAttribute('aria-current', activePair === 'SILVER' ? 'page' : 'false');
     if (btcSourceTabs) btcSourceTabs.hidden = activePair !== 'BTC';
     const manualOverrideMarket = isOpenV2 ? openV2Market : 'BTC-USD';
     if (manualOverrideCard) manualOverrideCard.hidden = zoneOnly;
