@@ -36,7 +36,8 @@ test('IMX dashboard and order mode use the matching standalone feeds', () => {
     expect(routes.has(`/open-liquidity/v2/imx-${name}`)).toBe(true);
   }
   const html = fs.readFileSync('public/decentrader_liquidity_timelapse.html', 'utf8');
-  expect(html).toContain('id="pairTabImx" href="/decentrader/map?source=open-v2-imx"');
+  expect(html).not.toContain('id="pairTabImx"');
+  expect(html).toContain('open-v2-imx');
   const t = Date.UTC(2026, 10, 20, 6), T = t + 3_600_000 - 1;
   const msg = { e: 'kline', E: T, s: symbol, k: { s: symbol, i: '1h', x: true,
     t, T, o: '0.0961', h: '0.1000', l: '0.0941', c: '0.0982', v: '1', q: '0.0982' } };
