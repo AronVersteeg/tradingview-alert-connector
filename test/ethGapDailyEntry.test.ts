@@ -589,11 +589,17 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         const greenRead = jest.spyOn(green, 'readGreenLineSignal').mockResolvedValue(greenSignal(direction));
         orders.placeOrder.mockImplementationOnce(async (_alert: any, execution: any) => {
           await execution.beforeEntrySubmit();
-          position = { market, size: direction === 'long' ? .4 : -.4, entryPrice: 120 };
+          position = { market, size: direction === 'long' ? .4 : -.4, entryPrice: 120,
+            side: direction.toUpperCase(), createdAt: iso(now), createdAtHeight: '987654321' };
         });
         const managed: any = state(), result: any = {};
         await monitor.checkGapDailyEntry(managed, inputs(direction).payload, result);
         expect(result.tradePlaced).toBe(true); expect(orders.placeOrder).toHaveBeenCalledTimes(1);
+        expect(monitor.retestExecutionSignals()).toEqual([expect.objectContaining({
+          closedAt: closeAt, direction, setup: mode === 'purple' ? 'purple-green-trail' : 'green-line',
+          identity: { createdAt: iso(now), createdAtHeight: '987654321' }
+        })]);
+        expect(JSON.stringify(monitor.getStatus())).not.toMatch(/receipts|987654321/);
         if (mode === 'purple') { expect(purpleRead).toHaveBeenCalledWith(market, expect.anything(), expect.any(Array)); expect(greenRead).not.toHaveBeenCalled(); }
         else { expect(greenRead).toHaveBeenCalledWith(market, expect.anything(), expect.any(Array), expect.any(Function)); expect(purpleRead).not.toHaveBeenCalled(); }
         expect(managed.managedPosition).toMatchObject({ direction, takeProfitMode: 'trailing-only', intrusionTrail: { entryClosedAt: signal().closedAt } });

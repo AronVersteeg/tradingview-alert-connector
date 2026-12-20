@@ -1613,7 +1613,7 @@
     </section>
 
     <section class="btc-trade-replay" id="btcTradeReplay" hidden>
-      <h2><span id="btcReplayTitle">Green Retest</span> <small>Gesimuleerd &middot; dYdX 1H</small></h2>
+      <h2><span id="btcReplayTitle">Green Retest</span> <small>Replay: simulatie &middot; dYdX 1H</small> <small id="btcReplayActual" hidden></small></h2>
       <div class="btc-replay-controls">
         <fieldset id="btcReplayStrategy" class="btc-replay-strategy" aria-label="Reteststrategie">
           <label><input type="radio" name="retest-strategy" value="green" checked><span>Green</span></label>
@@ -1690,7 +1690,7 @@
       <dl id="btcReplaySummary" class="btc-replay-summary" hidden></dl>
       <section id="btcReplayComparison" class="btc-replay-comparison" aria-labelledby="btcReplayComparisonTitle" hidden>
         <div class="btc-replay-controls">
-          <h3 id="btcReplayComparisonTitle">Vergelijk met dYdX-uitvoering</h3>
+          <h3 id="btcReplayComparisonTitle">dYdX-uitvoering</h3>
           <button type="button" id="btcReplayLoadExecution">Uitvoering vernieuwen</button>
         </div>
         <p id="btcReplayComparisonStatus" role="status" hidden></p>
@@ -1888,7 +1888,7 @@
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
   <script defer src="/assets/btc-spot-chart/chart.js?v=purple-frames-1"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=verified-closed-2"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=actual-1"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');

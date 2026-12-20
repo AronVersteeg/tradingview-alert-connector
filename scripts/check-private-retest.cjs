@@ -10,7 +10,7 @@ if (process.argv[2] !== '--fixture') {
   fs.symlinkSync(path.resolve(__dirname, '../public'), path.join(temp, 'public'), 'junction');
   const env = Object.fromEntries(['PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'LOCALAPPDATA',
     'ProgramFiles', 'ProgramFiles(x86)', 'APPDATA'].map(k => [k, process.env[k]]));
-  const result = spawnSync(process.execPath, [__filename, '--fixture', process.argv[2] || 'playwright'], {
+  const result = spawnSync(process.execPath, [...process.execArgv, __filename, '--fixture', process.argv[2] || 'playwright'], {
     cwd: temp, stdio: 'inherit', timeout: 60000,
     env: { ...env, DECENTRADER_API_TOKEN: 'synthetic-only', OPEN_LIQUIDITY_V2_BTC_INTRUSION_STATE_FILE: path.join(temp, 'fixture.json') }
   });
@@ -22,15 +22,16 @@ const express = require('express');
 const hour = 3600000, market = 'BTC-USD', openedAt = Date.parse('2026-12-15T07:00:00Z');
 const signal = { time: (openedAt - hour) / 1000, closedAt: openedAt / 1000, direction: 'short', setup: 'atr-purple-line' };
 const position = { createdAt: new Date(openedAt + 5000).toISOString(), createdAtHeight: '123456789' };
-const state = JSON.stringify({ gapDailyEntry: {
-  intent: { signature: [market, 'GAP_DAILY', signal.time, signal.direction].join('|'), signal, outcome: 'CONFIRMED' },
-  atrPurpleParent: { signalClosedAt: openedAt, direction: 'short', position }
-} });
+const { rememberRetestEntry } = require('../dist/services/retestExecutionEvidence');
+const entry = { intent: { signature: [market, 'GAP_DAILY', signal.time, signal.direction].join('|'), signal,
+  outcome: 'CONFIRMED', phase: 'BROADCASTING', broadcastStartedAt: new Date(openedAt).toISOString() } };
+rememberRetestEntry(market, entry, { ...position, market, size: -0.007, side: 'SHORT' });
+const state = JSON.stringify({ gapDailyEntry: { receipts: entry.receipts } });
 fs.writeFileSync('fixture.json', state, { flag: 'wx' });
 const official = { ...position, market, subaccountNumber: 0, side: 'SHORT', status: 'CLOSED', id: 'fixture-only',
   size: '0', entryPrice: '56000', exitPrice: '55450', closedAt: new Date(openedAt + 2 * hour).toISOString(),
   sumOpen: '0.007', sumClose: '0.007', maxSize: '0.007', realizedPnl: '3.808871' };
-let reads = 0, forbidden = 0;
+let reads = 0, forbidden = 0, closed = false, outage = false;
 const block = () => { forbidden++; throw Error('Forbidden in offline fixture'); };
 require('axios').defaults.adapter = block;
 const { DydxV4Client } = require('../dist/services/dydx_v4/dydxV4Client');
@@ -40,9 +41,10 @@ const client = {
   getRetestExecutionPositions: DydxV4Client.prototype.getRetestExecutionPositions,
   placeOrder: block, syncTrailingStop: block, syncTakeProfits: block, getAccountSnapshot: block,
   indexer: { account: { getSubaccountPerpetualPositions: async (...args) => {
-    assert.deepEqual(args, ['synthetic-account', 0, 'CLOSED', 100]);
+    assert.deepEqual(args, ['synthetic-account', 0, 'CLOSED', 100, undefined, undefined]);
     reads++;
-    return { positions: [official] };
+    if (outage) throw new Error('simulated outage');
+    return { positions: closed ? [official] : [] };
   } } }
 };
 const registry = require.resolve('../dist/services/dexRegistry');
@@ -65,7 +67,20 @@ const server = app.listen(0, '127.0.0.1', async () => {
     assert.equal(reads, 0);
     browser = await chromium.launch({ channel: 'msedge', headless: true });
     for (const width of [1440, 390]) {
+      closed = false;
+      let zoneGap = false;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
+      // Only accelerate the Retest refresh, leaving page startup and chart timers untouched.
+      await page.addInitScript(() => {
+        const timeout = window.setTimeout.bind(window);
+        window.setTimeout = (fn, delay, ...args) => {
+          if (delay === 60000 && String(fn).includes('loadExecutions')) {
+            window.nextExecutionRefresh = fn;
+            return 0;
+          }
+          return timeout(fn, delay, ...args);
+        };
+      });
       page.setDefaultTimeout(6000);
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
@@ -75,15 +90,25 @@ const server = app.listen(0, '127.0.0.1', async () => {
         if (url.origin !== base || req.method() !== 'GET') return route.abort();
         if (req.headers()['x-webhook-token']) assert.equal(url.pathname, endpoint);
         if (url.pathname === endpoint || url.pathname === '/decentrader/map' || url.pathname.startsWith('/assets/')) return route.continue();
-        if (!['/open-liquidity/v2/green-retest', '/open-liquidity/v2/zone-retest'].includes(url.pathname)) return route.abort();
+        if (!['/open-liquidity/v2/green-retest', '/open-liquidity/v2/combo-retest', '/open-liquidity/v2/zone-retest'].includes(url.pathname)) return route.abort();
         const q = url.searchParams, strategy = q.get('strategy'), zone = strategy === 'zone';
         const trade = { signalAt: openedAt - hour, openedAt, closedAt: openedAt + hour, id: String(openedAt), direction: 'short',
           status: 'CLOSED', size: 0.012, entryPrice: 56000, exitPrice: 55400, sizingStop: 57000, initialStop: 56500,
-          riskUsd: 6, grossPnl: 7.2, costs: { netPnlUsd: 6.323084793, missingFundingHours: 1 }, yellows: [] };
-        return route.fulfill({ json: { market, strategy, riskBudgetUsd: 15, from: openedAt - 10 * hour,
-          through: openedAt + 3 * hour, trades: zone ? [] : [trade], trade, candles: [],
-          sizingScenario: { equity: 150, sizingPolicy: 'risk-and-collateral' },
-          ...(zone && { zone: { verifiedThrough: openedAt - 2 * hour }, modes: q.get('modes').split(',') }) } });
+          riskUsd: 6, grossPnl: 7.2, gapEdge: 56100, stops: [{ at: openedAt, price: 56500 }], yellows: [],
+          costs: { netPnlUsd: 6.323084793, missingFundingHours: 1, entryFeeUsd: 0.4,
+            exitFeeUsd: 0.476915207, fundingHours: 1 },
+          ...(q.has('modes') && { entryMode: 'atr-purple' }), ...(zone && { entryPhase: 'correction' }) };
+        const oldAt = openedAt - 6 * hour;
+        const old = { ...trade, entryPhase: 'impulse', entryMode: 'atr', signalAt: oldAt - hour, openedAt: oldAt,
+          closedAt: oldAt + hour, id: String(oldAt), costs: { ...trade.costs, netPnlUsd: 2 } };
+        const candles = Array.from({ length: 14 }, (_, i) => ({ time: openedAt / 1000 + (i - 11) * 3600,
+          open: 56600 - i * 60, low: 56450 - i * 60, high: 56630 - i * 60, close: 56540 - i * 60 }));
+        return route.fulfill({ json: { market, strategy, riskBudgetUsd: Number(q.get('sizingBudget')), from: openedAt - 10 * hour,
+          through: openedAt + 3 * hour, trades: zone ? (zoneGap ? [] : [old, trade]) : [trade],
+          trade: q.get('id') === old.id ? old : trade, candles,
+          sizingScenario: { equity: Number(q.get('sizingEquity')), sizingPolicy: 'risk-and-collateral', riskPct: 0.1 },
+          ...(q.has('modes') && { modes: q.get('modes').split(',') }),
+          ...(zone && { zone: { verifiedThrough: openedAt + (zoneGap ? -2 : 3) * hour } }) } });
       });
       await page.goto(base + '/decentrader/map?source=open-v2');
       const choose = value => page.locator('#btcReplayStrategy input[value="' + value + '"]').evaluate(el => el.click());
@@ -103,23 +128,80 @@ const server = app.listen(0, '127.0.0.1', async () => {
       await enter('synthetic-only');
       const payload = await (await reply).text();
       assert.doesNotMatch(payload, /synthetic-account|createdAtHeight|fixture-only|signature/);
-      await box.filter({ hasText: '3,808871 USDC' }).waitFor();
-      assert.match(await box.textContent(), /6,323084793 USD/);
-      assert.match(await box.textContent(), /0,007 BTC/);
-      assert.match(await box.textContent(), /Niet berekend/);
-      assert.equal(await page.locator('#btcReplayTotalPnl').textContent(), total);
+      const summary = page.locator('#btcReplaySummary');
+      const amount = page.locator('#btcReplayTotalPnl');
+      const picker = page.locator('#btcReplayTrade');
+      const checkActual = async () => {
+        await summary.filter({ hasText: '3,808871 USDC' }).waitFor();
+        assert.match(await summary.textContent(), /0,007 BTC/);
+        assert.doesNotMatch(await summary.textContent(), /6,32|7,20/);
+        assert.match(await picker.locator('option:checked').textContent(), /3,81.*Actual/);
+      };
+      await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Geen bewezen' }).waitFor();
+      assert.match(total, /6,32/);
+      assert.equal(await amount.textContent(), total);
+      closed = true;
+      const refresh = () => page.locator('#btcReplayLoadExecution').click();
+      await page.evaluate(() => window.nextExecutionRefresh());
+      await checkActual();
+      assert.match(await amount.textContent(), /3,81/);
+      await page.locator('#btcReplayCanvas canvas').first().waitFor();
+      await refresh();
+      await checkActual();
+      assert.equal(await picker.locator('option').count(), 1);
+      await choose('combo');
+      await page.locator('#btcReplayTitle').filter({ hasText: 'Combi' }).waitFor();
+      await checkActual();
+      assert.match(await amount.textContent(), /3,81/);
       await choose('zone');
+      await checkActual();
+      assert.match(await amount.textContent(), /5,81/);
+      assert.match(await page.locator('#btcReplayPhasePnl').textContent(), /Correctiestart.*3,81.*Impuls.*2,00/);
+      assert.equal(await picker.locator('option').count(), 2);
+      await page.locator('#btcReplayYear').selectOption('2026');
+      assert.match(await amount.textContent(), /5,81/);
+      await page.locator('#btcTradeReplay').screenshot({ path: path.join(__dirname, '../dist/mixed-' + width + '.png') });
+      const originalExit = official.closedAt;
+      official.closedAt = '2026-12-31T23:05:00Z'; // 1 January in Amsterdam
+      await refresh();
+      await amount.filter({ hasText: '2,00' }).waitFor();
+      await page.locator('#btcReplayYear').selectOption('2027');
+      await checkActual();
+      assert.match(await amount.textContent(), /3,81/);
+      assert.equal(await picker.locator('option').count(), 1);
+      official.closedAt = originalExit;
+      await page.locator('#btcReplayYear').selectOption('');
+      await refresh();
+      await checkActual();
+      await page.locator('#btcReplayTestRisk').fill('12');
+      await page.locator('#btcReplayTestRisk').blur();
+      await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Eigen risicoscenario' }).waitFor();
+      assert.equal(await page.locator('#btcReplayActual').isVisible(), false);
+      assert.match(await amount.textContent(), /8,32/);
+      zoneGap = true;
+      await page.locator('#btcReplayTestRisk').fill('');
+      await page.locator('#btcReplayTestRisk').blur();
       await box.filter({ hasText: 'buiten Zone-archief' }).waitFor();
-      assert.doesNotMatch(await box.textContent(), /6,323084793/);
+      assert.doesNotMatch(await box.textContent(), /6,323084793|3,808871/);
       await choose('atr-purple');
-      await box.filter({ hasText: '6,323084793' }).waitFor();
+      await checkActual();
+      outage = true;
+      await refresh();
+      await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'tijdelijk niet beschikbaar' }).waitFor();
+      assert.equal(await amount.textContent(), total);
+      assert.doesNotMatch(await summary.textContent(), /3,808871/);
+      outage = false;
+      await refresh();
+      await checkActual();
       await enter('');
+      assert.equal(await amount.textContent(), total);
       assert.equal(await box.textContent(), '');
+      assert.doesNotMatch(await page.locator('#btcTradeReplay').textContent(), /3,808871|0,007 BTC/);
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(width, 'authorized auto-link, no token, denied, clear, original model, Zone gap passed');
+      console.log(width, 'authorized refresh, unique replacement, private reset, Combi, Zone, year, model-only risk, Zone gap, outage passed');
     }
-    assert.equal(reads, 6);
+    assert.ok(reads >= 16);
     assert.equal(forbidden, 0);
     assert.equal(fs.readFileSync('fixture.json', 'utf8'), state);
   } catch (error) { console.error(error); process.exitCode = 1; }

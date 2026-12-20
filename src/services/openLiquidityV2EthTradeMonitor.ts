@@ -15,7 +15,7 @@ import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, readPurpleGapBr
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
 import { PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
-import { retestSignals } from './retestExecutionEvidence';
+import { rememberRetestEntry, retestSignals, type RetestReceipt } from './retestExecutionEvidence';
 import { atrPurpleParentLostBy, atrPurpleParentMatches, dydxPositionIdentity, noteUnverifiedAtrPurpleCandidate,
   priorUnverifiedAtrPurpleCandidate, type AtrPurpleParent } from './atrPurplePlusLive';
 import { PurpleLineContinuity } from './purpleLineContinuity';
@@ -437,6 +437,7 @@ type EthMonitorState = AlertState & {
     activatedAt?: string;
     handledCandle?: number;
     atrPurpleParent?: AtrPurpleParent;
+    receipts?: RetestReceipt[];
     futuresDelta?: EthEntryFuturesDelta;
     decision?: any;
     decisionHistory?: any[];
@@ -1910,6 +1911,7 @@ export class OpenLiquidityV2EthTradeMonitor {
       this.registerManagedPosition(state, signature, signal.direction, position, plan.price, plan, orderAlert,
         'PLACED', { model: 'GAP_DAILY', takeProfitMode: 'trailing-only', signal });
       entry.intent.outcome = 'CONFIRMED';
+      rememberRetestEntry(this.config.market, entry, position);
       writeState(state, this.config);
       result.tradePlaced = true;
       if (placement?.outcome === 'STOP_VERIFICATION_PENDING') {

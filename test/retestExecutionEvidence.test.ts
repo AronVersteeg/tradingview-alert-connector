@@ -1,4 +1,5 @@
-import { reconcileRetestExecutions, retestSignals } from '../src/services/retestExecutionEvidence';
+import { readRetestExecutions, reconcileRetestExecutions, rememberRetestEntry, retestSignals,
+  type RetestReceipt } from '../src/services/retestExecutionEvidence';
 
 const market = 'BTC-USD', time = Date.parse('2026-12-03T05:00:00Z') / 1000, closedAt = time + 3600;
 const identity = { createdAt: new Date(closedAt * 1000 + 5000).toISOString(), createdAtHeight: '123456789' };
@@ -13,6 +14,60 @@ const decision = { outcome: 'PLACED', executionOutcome: 'CONFIRMED', setup: sign
 const entry = { intent, atrPurpleParent, decisionHistory: [{ decision }] };
 const signals = retestSignals(market, entry);
 const report = (rows: any[], evidence = signals) => reconcileRetestExecutions(market, evidence, rows);
+
+const checkpoint = { ...intent, phase: 'BROADCASTING', broadcastStartedAt: new Date(closedAt * 1000).toISOString() };
+const opened = { ...identity, market, side: 'SHORT', size: -0.007 };
+
+test.each(['green-line', 'purple-green-trail', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line'])
+('confirmed %s keeps one private identity after decisions and intent rotate', setup => {
+  const state = { intent: { ...checkpoint, signal: { ...signal, setup } }, receipts: [] as RetestReceipt[] };
+  rememberRetestEntry(market, state, opened);
+  const evidence = retestSignals(market, { receipts: state.receipts });
+  const data = report([{ ...position, realizedPnl: '0' }], evidence);
+  expect(data.signals).toEqual([expect.objectContaining({ setup, verification: 'verified',
+    position: expect.objectContaining({ execution: expect.objectContaining({ reportedPnl: 0 }) }) })]);
+  expect(JSON.stringify(data)).not.toMatch(/createdAtHeight|123456789|synthetic-only/);
+  const duplicates = retestSignals(market, { receipts: [...state.receipts, ...state.receipts] });
+  expect(report([position], duplicates).signals[0].verification).toBe('ambiguous');
+});
+
+test('no proof from recovery, missing checkpoint, wrong side, mismatched or pre-submission position', () => {
+  for (const patch of [{ phase: 'PREPARING' }, { outcome: 'UNKNOWN' }, { signature: 'other' },
+    { broadcastStartedAt: new Date(closedAt * 1000 + 6000).toISOString() }]) {
+    const state = { intent: { ...checkpoint, ...patch } };
+    rememberRetestEntry(market, state, opened);
+    expect(state).not.toHaveProperty('receipts');
+  }
+  for (const patch of [{ market: 'ETH-USD' }, { side: 'LONG' }, { size: 0.007 }, { createdAtHeight: '' }]) {
+    const state = { intent: checkpoint };
+    rememberRetestEntry(market, state, { ...opened, ...patch });
+    expect(state).not.toHaveProperty('receipts');
+  }
+  for (const decisionHistory of [[], [{ decision: { ...decision, outcome: 'RECOVERED_AFTER_PARTIAL_EXECUTION' } }]]) {
+    const evidence = retestSignals(market, { ...entry, decisionHistory });
+    expect(report([position], evidence).signals[0].verification).toBe('missing-identity');
+  }
+});
+
+test('read back to the earliest retained evidence, preserving complete boundary groups', async () => {
+  const page = Array.from({ length: 99 }, (_, i) => ({ ...position, market: 'ETH-USD',
+    createdAt: new Date(Date.parse(identity.createdAt) + 100 - i).toISOString() }));
+  const first = [...page, position];
+  for (const next of [[position], [position, { ...position }]]) {
+    const get = jest.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next);
+    const result = await readRetestExecutions(market, signals, get);
+    expect(get.mock.calls).toEqual([[100, undefined], [100, identity.createdAt]]);
+    expect(result.signals[0].verification).toBe(next.length === 1 ? 'verified' : 'ambiguous');
+  }
+  await expect(readRetestExecutions(market, signals, jest.fn().mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(new Error('offline')))).rejects.toThrow('offline');
+  await expect(readRetestExecutions(market, signals, jest.fn().mockResolvedValueOnce(first)
+    .mockResolvedValueOnce([]))).rejects.toThrow('Missing Indexer overlap');
+  await expect(readRetestExecutions(market, signals, async () => Array(100).fill(position))).rejects.toThrow('stalled');
+  const unused = jest.fn();
+  await readRetestExecutions(market, [], unused);
+  expect(unused).not.toHaveBeenCalled();
+});
 
 test('one proven closed position, intent and decision corroborate, no raw keys leave the private reader', () => {
   const snapshot = JSON.stringify(entry);

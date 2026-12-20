@@ -38,8 +38,8 @@ export function createComboRetestRouter(readTracking: (market: PurpleLineMarket,
     const { summary: raw, trades, candles } = cached.result;
     const summary = isOptionalZoneMarket(market) ? { ...raw, simulated: true } : raw;
     if (!id) return res.send({ ...summary, trades: trades.map(
-      ({ id, entryMode, entryPhase, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
-        ({ id, entryMode, entryPhase, direction, openedAt, closedAt, status, grossPnl, markToMarket, costs })) });
+      ({ id, entryMode, entryPhase, direction, signalAt, openedAt, closedAt, status, grossPnl, markToMarket, costs }) =>
+        ({ id, entryMode, entryPhase, direction, signalAt, openedAt, closedAt, status, grossPnl, markToMarket, costs })) });
     const trade = trades.find(row => row.id === id);
     if (!trade) return res.status(404).send({ error: 'Trade not found in this combination.' });
     const hour = 3_600_000;

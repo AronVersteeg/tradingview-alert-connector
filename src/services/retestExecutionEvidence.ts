@@ -6,9 +6,34 @@ const setups = new Set(['green-line', 'purple-green-trail', 'atr-line', 'atr-pur
 type Signal = { signalAt: number; closedAt: number; direction: 'long' | 'short'; setup: string;
   ambiguous?: boolean; identity?: DydxPositionIdentity };
 
+export type RetestReceipt = Omit<Signal, 'ambiguous' | 'identity'> & { market: string; identity: DydxPositionIdentity };
+
+// Keep the exchange creation tuple with the confirmed submission, not its protective order.
+// The public decision history is deliberately not used to store private identity data.
+export function rememberRetestEntry(market: string, entry: {
+  receipts?: RetestReceipt[];
+  intent?: { outcome: string; phase?: string; broadcastStartedAt?: string; signature: string;
+    signal: { direction: string; setup?: string; time: number; closedAt: number } };
+}, position: { market: string; side?: string; size: number; createdAt?: string; createdAtHeight?: string }) {
+  const intent = entry.intent;
+  const identity = dydxPositionIdentity(position);
+  if (!identity || !intent?.signal || intent.outcome !== 'CONFIRMED' || intent.phase !== 'BROADCASTING' ||
+      position.market !== market || !Number.isFinite(position.size) || position.size === 0) return;
+  const { setup, direction, time, closedAt } = intent.signal;
+  const submitted = Date.parse(intent.broadcastStartedAt), opened = Date.parse(identity.createdAt);
+  if (!setups.has(setup) || (direction !== 'long' && direction !== 'short') ||
+      position.side !== direction.toUpperCase() || (position.size > 0) !== (direction === 'long') ||
+      intent.signature !== [market, 'GAP_DAILY', time, direction].join('|') ||
+      !Number.isSafeInteger(time) || time <= 0 || time % 3600 || closedAt !== time + 3600 ||
+      !(closedAt * 1000 <= submitted && submitted <= opened && opened <= closedAt * 1000 + 300_000)) return;
+  const receipts = Array.isArray(entry.receipts) ? entry.receipts : [];
+  entry.receipts = [...receipts.slice(-511), { market, setup, direction, signalAt: time * 1000,
+    closedAt: closedAt * 1000, identity }];
+}
+
 // Project only confirmed evidence. Never expose the intent, order plan or raw account row to the browser.
 export function retestSignals(market: string, entry?: {
-  decisionHistory?: any[]; atrPurpleParent?: AtrPurpleParent;
+  decisionHistory?: any[]; atrPurpleParent?: AtrPurpleParent; receipts?: RetestReceipt[];
   intent?: { signature: string; outcome: string; signal: { time: number; closedAt: number; direction: string; setup?: string } };
 }): Signal[] {
   const signals: Signal[] = [];
@@ -21,9 +46,12 @@ export function retestSignals(market: string, entry?: {
     for (const other of sameHour) other.ambiguous = true;
     signals.push({ signalAt, closedAt, direction, setup, ...(sameHour.length && { ambiguous: true }) });
   }
+  const placed = new Set<Signal>();
   for (const { decision } of entry?.decisionHistory ?? []) {
     if (decision?.executionOutcome !== 'CONFIRMED' || !['PLACED', 'RECOVERED_AFTER_PARTIAL_EXECUTION'].includes(decision.outcome)) continue;
+    const index = signals.length;
     add(Date.parse(decision.candleStartedAt), Date.parse(decision.candleClosedAt), decision.direction, decision.setup);
+    if (decision.outcome === 'PLACED' && signals[index]) placed.add(signals[index]);
   }
   const intent = entry?.intent;
   if (intent?.outcome === 'CONFIRMED' && intent.signal) {
@@ -32,12 +60,32 @@ export function retestSignals(market: string, entry?: {
       add(time * 1000, closedAt * 1000, direction, setup, true);
     }
   }
-  // Only the ATR Purple parent currently preserves the exchange creation tuple.
+  // A receipt survives rotation of both the last intent and the rolling decisions.
+  const seen = new Set<number>();
+  for (const proof of Array.isArray(entry?.receipts) ? entry.receipts : []) {
+    const identity = proof?.identity && dydxPositionIdentity(proof.identity);
+    if (!identity || proof.market !== market) continue;
+    add(proof.signalAt, proof.closedAt, proof.direction, proof.setup, true);
+    const row = signals.find(s => s.signalAt === proof.signalAt && s.closedAt === proof.closedAt &&
+      s.direction === proof.direction && s.setup === proof.setup);
+    if (!row) continue;
+    if (seen.has(row.closedAt)) row.ambiguous = true;
+    seen.add(row.closedAt);
+    row.identity = identity;
+  }
+  // Older states only retained the position of the latest ATR Purple parent.
   const parent = entry?.atrPurpleParent;
+  // Recovery may have adopted a position by proximity. A confirmed intent alone
+  // is not proof that the original placement produced that position.
   if (parent?.position) {
-    const row = signals.find(s => !s.ambiguous && s.setup === 'atr-purple-line' &&
+    const row = signals.find(s => placed.has(s) && !s.ambiguous && s.setup === 'atr-purple-line' &&
       s.direction === parent.direction && s.closedAt === parent.signalClosedAt);
-    if (row) row.identity = dydxPositionIdentity(parent.position);
+    const identity = dydxPositionIdentity(parent.position);
+    if (row && identity) {
+      if (row.identity && (row.identity.createdAt !== identity.createdAt ||
+          row.identity.createdAtHeight !== identity.createdAtHeight)) row.ambiguous = true;
+      else row.identity = identity;
+    }
   }
   return signals.sort((a, b) => b.closedAt - a.closedAt);
 }
@@ -62,5 +110,35 @@ export function reconcileRetestExecutions(market: string, signals: Signal[], row
     verified++;
     return { ...signal, verification: 'verified', position };
   });
-  return { market, signals: linked, unlinked: closed.length - verified, limited: rows.length >= 100 };
+  return { market, signals: linked, unlinked: closed.length - verified };
+}
+
+// The Indexer sorts by opening time. Keep a complete timestamp group on each page
+// so that two positions on a page boundary cannot appear to be one unique match.
+export async function readRetestExecutions(market: string, signals: Signal[],
+    getPage: (limit: number, before?: string) => Promise<any[]>) {
+  const targets = signals.filter(s => !s.ambiguous && s.identity).map(s => Date.parse(s.identity.createdAt));
+  if (!targets.length) return reconcileRetestExecutions(market, signals, []);
+  const since = Math.min(...targets), limit = 100;
+  const rows: any[] = [];
+  let before: string | undefined;
+  for (let page = 0; page < 50; page++) {
+    const batch = await getPage(limit, before);
+    if (!Array.isArray(batch) || batch.length > limit) throw new Error('Invalid Indexer response');
+    if (before && Date.parse(batch[0]?.createdAt) !== Date.parse(before)) throw new Error('Missing Indexer overlap');
+    let oldest = before ? Date.parse(before) : Infinity;
+    for (const row of batch) {
+      const time = Date.parse(row?.createdAt);
+      if (!Number.isFinite(time) || time > oldest) throw new Error('Invalid Indexer order');
+      oldest = time;
+    }
+    const done = batch.length < limit || oldest < since;
+    for (const row of batch) {
+      if (row.market === market && (done || Date.parse(row.createdAt) > oldest)) rows.push(row);
+    }
+    if (done) return reconcileRetestExecutions(market, signals, rows);
+    if (before && oldest >= Date.parse(before)) throw new Error('Indexer cursor stalled');
+    before = new Date(oldest).toISOString();
+  }
+  throw new Error('Indexer history truncated');
 }

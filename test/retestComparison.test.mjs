@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { comparableRetestDelta, compareRetestWithExecution, executionLink } from '../public/btc-spot-chart/retest-comparison.mjs';
+import { actualResults, comparableRetestDelta, compareRetestWithExecution, executionLink } from '../public/btc-spot-chart/retest-comparison.mjs';
 
 const openedAt = Date.parse('2026-12-03T06:00:00Z');
 const trade = { signalAt: openedAt - 3600000, id: String(openedAt), closedAt: Date.parse('2026-12-06T11:00:00Z'), status: 'CLOSED', direction: 'short', openedAt, size: 0.00415578, grossPnl: 47.6909209,
@@ -50,6 +50,28 @@ test('rejects duplicate, missing, stale, open, incomplete, unverified and incohe
   assert.equal(executionLink(list, [verified], verified, trade).row.id, trade.id);
 });
 
+test('only replace a unique covered row with the matching mode, even at zero or before simulated exit', () => {
+  const signal = { position: { ...live, execution: { ...live.execution, reportedPnl: 0 } },
+    verification: 'verified', setup: 'atr-purple-line', direction: 'short', signalAt: trade.signalAt, closedAt: openedAt };
+  const row = { ...trade, entryMode: 'atr-purple', entryPhase: 'correction' };
+  const list = { strategy: 'zone', from: trade.signalAt, through: live.closedAt + 1,
+    zone: { verifiedThrough: live.closedAt + 1 }, trades: [row] };
+  const before = JSON.stringify(list);
+  for (const strategy of ['atr-purple', 'combo', 'zone']) {
+    const mixed = { ...list, strategy };
+    assert.equal(actualResults(mixed, [signal]).get(row.id).execution.reportedPnl, 0);
+    assert.equal(actualResults({ ...mixed, trades: [{ ...row, status: 'OPEN', closedAt: undefined }] }, [signal]).size, 1);
+    assert.equal(actualResults(mixed, [signal, signal]).size, 0);
+    assert.equal(actualResults(mixed, [signal], { ...row, direction: 'long' }).size, 0);
+    for (const patch of [{ entryMode: 'green' }, { signalAt: undefined }, { direction: 'long' }, { status: 'INCOMPLETE' }]) {
+      assert.equal(actualResults({ ...mixed, trades: [{ ...row, ...patch }] }, [signal]).size, 0);
+    }
+  }
+  assert.equal(actualResults({ ...list, trades: [trade] }, [signal]).size, 0);
+  assert.equal(actualResults({ ...list, zone: { verifiedThrough: openedAt } }, [signal]).size, 0);
+  assert.equal(JSON.stringify(list), before);
+});
+
 async function exerciseDashboard(sourceKey, market) {
   class Element {
     value = '';
@@ -92,7 +114,7 @@ async function exerciseDashboard(sourceKey, market) {
         const sizingBudget = query.get('sizingBudget'), sizingPolicy = query.get('sizingPolicy'), equity = Number(query.get('sizingEquity'));
         const result = sizingPolicy === 'risk-and-collateral'
           ? { ...model, size: 0.0043, costs: { ...model.costs, netPnlUsd: 49.1268 } } : model;
-        return { ok: true, json: async () => ({ market, strategy: query.get('strategy'), riskBudgetUsd: 12,
+        return { ok: true, json: async () => ({ market, strategy: query.get('strategy'), riskBudgetUsd: Number(sizingBudget) || 12,
           ...(sizingBudget && { sizingScenario: { equity, sizingPolicy, riskPct: Number(sizingBudget) / equity } }),
           trades: [result], trade: result, candles: [], from: model.signalAt, through: model.closedAt + 3_600_000,
           skippedSignals: [{ signalAt: openedAt, direction: 'long', reason: 'position-already-open' }] }) };
@@ -105,7 +127,6 @@ async function exerciseDashboard(sourceKey, market) {
     const sizing = nodes.get('btcReplaySizing');
     assert.equal(sizing.value, 'risk-and-collateral');
     assert.equal(nodes.get('btcReplaySizingInputs').hidden, false);
-    nodes.get('btcReplayTestRisk').value = '12';
     nodes.get('btcReplayStrategy').handlers.change({ target: { value: 'atr' } });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(requests.length, 2);
@@ -122,17 +143,31 @@ async function exerciseDashboard(sourceKey, market) {
     await nodes.get('manualOverrideToken').handlers.change();
     assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
     const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
-    assert.ok(cells.some(value => value.includes('11,485039')));
+    const summary = () => nodes.get('btcReplaySummary').children.map(row => row.children[1].textContent).join(' ');
+    const total = () => nodes.get('btcReplayTotalPnl').value;
+    assert.match(summary(), /11,485039 USDC/);
+    assert.doesNotMatch(summary(), /49,13/);
+    assert.match(total(), /11,49/);
+    assert.match(nodes.get('btcReplayTrade').options[0].textContent, /11,49.*Actual/);
+    assert.match(nodes.get('btcReplayActual').textContent, /1 Actual/);
     assert.equal(nodes.get('btcReplayExecution').hidden, false);
-    assert.ok(cells.some(value => value.includes('49,1268') && value.includes('funding onvolledig')));
     nodes.get('manualOverrideToken').value = '';
     nodes.get('manualOverrideToken').handlers.input();
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
-    assert.ok(cells.some(value => value.includes('Niet berekend')));
-    assert.ok(!cells.some(value => value.includes('funding en fees blijven modelwaarden')));
+    assert.doesNotMatch(summary(), /11,485039/);
+    assert.match(total(), /49,13/);
     assert.ok(cells.some(value => value.includes('al een positie open')));
-    assert.ok(requests[0].url.includes('sizingBudget=12'));
-    assert.ok(requests[1].url.includes('sizingBudget=12'));
+    nodes.get('manualOverrideToken').value = 'fixture-token';
+    await loadExecution();
+    assert.match(total(), /11,49/);
+    const count = requests.length;
+    nodes.get('btcReplayTestRisk').value = '12';
+    nodes.get('btcReplayTestRisk').handlers.change();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests.length, count + 2);
+    assert.match(total(), /49,13/);
+    assert.ok(requests.at(-2).url.includes('sizingBudget=12'));
+    assert.ok(requests.at(-1).url.includes('sizingBudget=12'));
     assert.ok(nodes.get('btcReplayStatus').textContent.includes('$120 constant modelkapitaal'));
 
     nodes.get('btcReplaySizingEquity').value = '120';

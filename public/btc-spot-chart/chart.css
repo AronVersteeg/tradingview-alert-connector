@@ -201,8 +201,10 @@
   .btc-replay-strategy span { min-width: 0; height: 100%; padding-inline: 4px; text-align: center; }
   .btc-replay-strategy label:nth-child(4) { border-inline-start: 0; }
   .btc-replay-strategy label:nth-child(n+4) { border-top: 1px solid #35435a; }
-  .btc-trade-replay[data-strategy="combo"] .btc-replay-picker { flex: 1 1 100%; flex-wrap: wrap; }
-  .btc-trade-replay[data-strategy="combo"] .btc-replay-picker select { flex: 1 1 100%; }
+  .btc-trade-replay:is([data-strategy="combo"], [data-strategy="zone"]) .btc-replay-picker { flex: 1 1 100%; flex-wrap: wrap; }
+  .btc-trade-replay:is([data-strategy="combo"], [data-strategy="zone"]) .btc-replay-picker select { flex: 1 1 100%; }
+  #btcReplayPhasePnl { font-size: 13px; }
+  #btcReplayActual:not([hidden]) { display: block; margin: 3px 0 0; }
 }
 .btc-replay-picker { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .btc-replay-total-pnl { display: inline-flex; align-items: center; flex: none; box-sizing: border-box; min-height: 34px; padding: 4px 9px; border: 1px solid #35435a; border-radius: 4px; color: #e0e6f0; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }

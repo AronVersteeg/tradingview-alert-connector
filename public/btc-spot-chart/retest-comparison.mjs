@@ -27,8 +27,11 @@ export function executionLink(list, signals, signal, detail) {
   if (matches.length !== 1) return { reason: 'meerdere modeltrades' };
   const row = matches[0];
   // Retest summary rows use the exact entry hour in milliseconds as their unique id.
-  if (row.id !== String(signal.closedAt) || row.direction !== signal.direction || (row.entryMode ?? list.strategy) !== mode ||
-      row.signalAt !== undefined && row.signalAt !== signal.signalAt) return { reason: 'afwijkend signaal of andere modus' };
+  const grouped = list.strategy === 'combo' || list.strategy === 'zone';
+  if (row.id !== String(signal.closedAt) || row.direction !== signal.direction ||
+      (grouped ? row.entryMode !== mode : list.strategy !== mode || row.entryMode && row.entryMode !== mode) ||
+      (row.signalAt ?? (detail?.id === row.id ? detail.signalAt : undefined)) !== signal.signalAt)
+    return { reason: 'afwijkend signaal of andere modus' };
   if (detail && (detail.id === row.id || detail.openedAt === row.openedAt) &&
       (detail.id !== row.id || detail.signalAt !== signal.signalAt || detail.openedAt !== row.openedAt ||
        detail.closedAt !== row.closedAt || detail.direction !== row.direction || detail.entryMode !== row.entryMode ||
@@ -39,6 +42,16 @@ export function executionLink(list, signals, signal, detail) {
       row.status === 'CLOSED' && (!Number.isFinite(row.closedAt) || row.closedAt < row.openedAt || row.closedAt > through))
     return { reason: 'onvolledig modelvenster' };
   return { row };
+}
+
+// Display projection only. Neither the simulation nor its open-position/next-entry logic changes.
+export function actualResults(list, signals, detail) {
+  const actual = new Map();
+  for (const signal of signals ?? []) {
+    const { row } = executionLink(list, signals, signal, detail);
+    if (row && list.trades.filter(x => x.id === row.id).length === 1) actual.set(row.id, signal.position);
+  }
+  return actual;
 }
 
 export function compareRetestWithExecution(trade, list, signals, signal) {
