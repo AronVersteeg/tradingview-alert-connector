@@ -13,5 +13,8 @@ test('main dashboard offers only the three live pairs and DOGE observation', () 
     ['pairTabZec', '/decentrader/map?source=open-v2-zec', 'ZEC'],
     ['pairTabDoge', '/decentrader/map?source=open-v2-doge', 'DOGE'],
   ]);
-  assert.match(page, /trade-replay\.js\?v=account-history-1/);
+  assert.match(page, /trade-replay\.js\?v=actual-1/);
+  assert.deepEqual([...page.matchAll(/name="retest-strategy" value="([^"]+)"/g)].map(match => match[1]),
+    ['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus', 'combo', 'zone']);
+  assert.match(page, /id="btcReplayActual"/);
 });
