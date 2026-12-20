@@ -1,243 +1,221 @@
-const assert = require('node:assert/strict');
+// After tsc: node scripts/check-btc-trade-replay.cjs [Playwright module] [optional private, local positions.json]
+// No real client, credentials, background jobs or external requests.
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
-const { PNG } = require('pngjs');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const os = require('node:os');
 
-const base = Math.floor(Date.parse('2026-10-07T09:00:00Z') / 1000);
-const capsules = Array.from({ length: 42 }, (_, i) => {
-  const open = 82000 + 170 * Math.sin(i / 3) + 10 * i, close = open + (i % 2 ? 38 : -27);
-  return { time: base + i * 3600, open, high: Math.max(open, close) + 20, low: Math.min(open, close) - 20, close, closed: true };
-});
-const hour = i => (base + i * 3600) * 1000;
-const trade = { id: String(hour(13)), direction: 'long', status: 'CLOSED', signalAt: hour(12), openedAt: hour(13),
-  closedAt: hour(32), entryPrice: 82050, exitPrice: 82350, exitReason: 'STOP', gapEdge: 82020, sizingStop: 81750,
-  initialStop: 81850, size: .05, riskUsd: 10, grossPnl: 15,
-  stops: [13, 20, 27].map((index, i) => ({ at: hour(index), price: 81850 + i * 230 })),
-  yellows: [{ at: hour(15), result: 'UNCHANGED', stop: 81850 },
-    { at: hour(20), result: 'TIGHTENED', stop: 82080, fractal: { at: hour(17), confirmedAt: hour(20), price: 82160 } },
-    { at: hour(27), result: 'TIGHTENED', stop: 82310, fractal: { at: hour(23), confirmedAt: hour(26), price: 82385 } }] };
-const open = { ...trade, id: String(hour(8)), status: 'OPEN', openedAt: hour(8), signalAt: hour(7),
-  closedAt: undefined, exitPrice: undefined, grossPnl: undefined,
-  markToMarket: { at: hour(42), price: 82000, grossPnl: -2.5 } };
-const incomplete = { ...open, id: String(hour(3)), status: 'INCOMPLETE', markToMarket: undefined };
-const rollover = {
-  ...trade, id: String(Date.UTC(2024, 11, 31, 22)), openedAt: Date.UTC(2024, 11, 31, 22),
-  closedAt: Date.UTC(2024, 11, 31, 23), signalAt: Date.UTC(2024, 11, 31, 21), grossPnl: -1,
-  stops: [{ at: Date.UTC(2024, 11, 31, 22), price: trade.initialStop }], yellows: [],
-  costs: { entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: 0, netPnlUsd: -5, fundingHours: 1, missingFundingHours: 0, exitFeeEstimated: false }
+if (process.argv[2] !== '--fixture') {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'closed-indexer-'));
+  fs.symlinkSync(path.resolve(__dirname, '../public'), path.join(temp, 'public'), 'junction');
+  const env = Object.fromEntries(['PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'LOCALAPPDATA',
+    'ProgramFiles', 'ProgramFiles(x86)', 'APPDATA'].map(k => [k, process.env[k]]));
+  const result = spawnSync(process.execPath, [...process.execArgv, __filename, '--fixture', process.argv[2] || 'playwright',
+    process.argv[3] ? path.resolve(process.argv[3]) : ''], {
+    cwd: temp, stdio: 'inherit', timeout: 100000,
+    env: { ...env, DECENTRADER_API_TOKEN: 'synthetic-only' }
+  });
+  process.exit(result.status ?? 1);
+}
+
+const { chromium } = require(process.argv[3]);
+const express = require('express');
+const { ClosedAccountHistory } = require('../dist/services/dydx_v4/closedAccountHistory');
+const { DydxV4Client } = require('../dist/services/dydx_v4/dydxV4Client');
+let reads = 0, forbidden = 0, now = Date.now(), failure = false;
+const block = () => { forbidden++; throw Error('Forbidden in offline fixture'); };
+require('axios').defaults.adapter = block;
+const official = { createdAt: '2026-12-14T23:00:33.881Z', createdAtHeight: '123456789',
+  market: 'BTC-USD', subaccountNumber: 0, side: 'SHORT', status: 'CLOSED', id: 'fixture-only',
+  size: '0', entryPrice: '45170', exitPrice: '44581', closedAt: '2026-12-17T00:34:51.925Z',
+  sumOpen: '0.007', netFunding: '0.09709', realizedPnl: '3.808871' };
+let rows;
+const client = {
+  init: () => new Promise(() => {}), initialized: true, wallet: { address: 'synthetic-account' },
+  getRetestExecutionPositions: DydxV4Client.prototype.getRetestExecutionPositions,
+  placeOrder: block, cancelOrder: block, syncTakeProfits: block, getAccountSnapshot: block,
+  indexer: { account: { getSubaccountPerpetualPositions: async (account, sub, status, limit, height, cursor) => {
+    assert.deepEqual([account, sub, status, limit, height], ['synthetic-account', 0, 'CLOSED', 500, undefined]);
+    reads++;
+    if (failure && cursor) throw Error('private-error');
+    return { positions: rows.filter(x => !cursor || x.createdAt <= cursor).slice(0, limit) };
+  } } }
 };
-const trades = [incomplete, open, trade];
-const purpleTrade = { ...trade, id: String(hour(12)), openedAt: hour(12), grossPnl: -7.5, dailyLevels: [82000] };
-const purplePlusTrade = { ...purpleTrade, grossPnl: 4.5 };
-const coverage = { riskBudgetUsd: 15, tradeCount: trades.length, from: Date.parse('2023-11-16T15:00:00Z'),
-  through: hour(42), historyCoverage: 'archive-plus-recent', missingDydxHours: 3,
-  tradeInterruptions: [{ tradeId: incomplete.id, at: hour(5) }] };
-const pageHtml = fs.readFileSync('public/decentrader_liquidity_timelapse.html', 'utf8')
-  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, tag => /(?:hourly-fractal-boxes|trade-replay)\.js/.test(tag) ? tag : '');
-
-async function run() {
-  const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+const registry = require.resolve('../dist/services/dexRegistry');
+require.cache[registry] = { loaded: true, exports: { DexRegistry: class { getDex() { return client; } } } };
+const app = express();
+app.use(express.json(), require('../dist/controllers').default);
+const server = app.listen(0, '127.0.0.1', async () => {
+  let browser;
   try {
-    const sources = ['BTC', 'ETH', 'SOL', 'ZEC', 'INJ', 'WLD', 'IMX', 'CRV', 'ARB']
-      .map(asset => [asset, asset === 'BTC' ? 'open-v2' : `open-v2-${asset.toLowerCase()}`]);
-    for (const [asset, source] of sources) for (const viewport of [{ width: 1280, height: 850 }, { width: 390, height: 844 }]) {
-      const market = `${asset}-USD`;
-      const page = await browser.newPage({ viewport });
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const endpoint = '/open-liquidity/v2/retest-executions';
+    const headers = { 'X-Webhook-Token': 'synthetic-only' };
+    for (const suffix of ['', '&token=synthetic-only']) {
+      const r = await fetch(base + endpoint + '?market=BTC-USD' + suffix);
+      assert.equal(r.status, 401);
+      assert.equal(r.headers.get('cache-control'), 'private, no-store');
+      assert.doesNotMatch(await r.text(), /3.808871/);
+    }
+    for (const m of ['DOGE-USD', 'PEPE-USD']) assert.equal((await fetch(base + endpoint + '?market=' + m, { headers })).status, 403);
+    assert.equal((await fetch(base + endpoint + '?market=OTHER-USD', { headers })).status, 400);
+    assert.equal(reads, 0);
+    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    const pages = [];
+    async function open(width, asset, saved = false) {
+      const page = await browser.newPage({ viewport: { width, height: 940 } });
+      page.setDefaultTimeout(7500);
       const errors = [];
-      let listed = trades;
-      let reads = 0;
-      let replyMarket = market;
-      let costModel;
-      page.on('pageerror', error => errors.push(error.message));
-      await page.route('**/*', async route => {
-        const url = new URL(route.request().url());
-        if (url.host !== 'btc-replay.test') return route.abort();
-        if (url.pathname === '/decentrader/map') return route.fulfill({ contentType: 'text/html', body: pageHtml });
-        if (url.pathname === '/open-liquidity/v2/green-retest') {
-          reads++;
-          assert.equal(route.request().method(), 'GET');
-          assert.equal(route.request().headers()['x-webhook-token'], undefined);
-          assert.equal(url.searchParams.get('market'), market);
-          const strategy = url.searchParams.get('strategy');
-          assert(['green', 'purple', 'atr-purple-plus'].includes(strategy));
-          const sourceTrades = strategy === 'atr-purple-plus' ? [purplePlusTrade] : strategy === 'purple' ? [purpleTrade] : listed;
-          return route.fulfill({ json: url.searchParams.has('id')
-            ? { trade: sourceTrades.find(row => row.id === url.searchParams.get('id')), candles: capsules, ...coverage, market: replyMarket, strategy, costModel }
-            : { trades: sourceTrades, ...coverage, market: replyMarket, strategy, costModel } });
-        }
-        if (url.pathname.startsWith('/assets/btc-spot-chart/')) {
-          const file = path.join('public', url.pathname.replace('/assets/', ''));
-          return route.fulfill({ path: file, contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript' });
+      pages.push({ page, errors });
+      page.on('pageerror', e => errors.push(e.message));
+      await page.routeWebSocket('**/*', socket => socket.close());
+      await page.route('**/*', route => {
+        const req = route.request(), url = new URL(req.url());
+        if (url.origin !== base || req.method() !== 'GET') return route.abort();
+        if (req.headers()['x-webhook-token']) assert.equal(url.pathname, endpoint);
+        if (url.pathname === endpoint || url.pathname === '/decentrader/map' || url.pathname.startsWith('/assets/')) return route.continue();
+        if (req.frame() && url.pathname.includes('retest') && url.searchParams.get('view') !== 'trade-markers') {
+          errors.push('Unexpected model request: ' + url.pathname);
         }
         return route.abort();
       });
-      await page.goto(`https://btc-replay.test/decentrader/map?source=${source}`);
-      assert.equal(await page.locator('#btcReplayTitle').textContent(), `${asset} Green Retest`);
-      await page.locator('#btcReplayLoad').click();
-      await page.waitForFunction(() => document.querySelector('#btcReplayCanvas canvas') && !document.querySelector('#btcReplayLegend').hidden);
-      const host = page.locator('#btcReplayCanvas');
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const screenshot = await host.screenshot();
-      if (process.argv[2]) fs.writeFileSync(path.join(process.argv[2], `${asset.toLowerCase()}-trade-replay-${viewport.width}.png`), screenshot);
-      const image = PNG.sync.read(screenshot);
-      let green = 0, red = 0, blue = 0, yellow = 0;
-      for (let i = 0; i < image.data.length; i += 4) {
-        const [r, g, b] = image.data.subarray(i, i + 3);
-        if (r < 75 && g > 145 && b > 125) green++;
-        if (r > 180 && g < 125 && b > 85 && b < 140) red++;
-        if (r > 70 && r < 140 && g > 140 && g < 200 && b > 225) blue++;
-        if (r > 145 && g > 130 && b < 115) yellow++;
-      }
-      assert(green > 40 && red > 40 && blue > 40 && yellow > 15, `Candles, SL and Yellow markers not visible: ${green}/${red}/${blue}/${yellow}; ${await page.locator('#btcReplayStatus').textContent()}; ${errors.join('; ')}`);
-      assert.equal(await page.locator('#btcReplayEvents li:visible').count(), 5);
-      assert.match(await page.locator('#btcReplaySummary').textContent(), /Geschatte bruto P&L.*Sizing-SL.*Initieel prijsrisico/);
-      assert.match(await page.locator('#btcReplayStatus').textContent(),
-        /16-11-2023.*archief \+ recent.*3 gesimuleerde trades.*3 dYdX-uren ontbreken.*1 onderbroken door datagaten/);
-      assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /\$\s?\+15,00.*gesloten/);
-      assert.match(await page.locator('#btcReplayTrade option').nth(1).textContent(), /\$\s?[-\u2212]2,50.*open/u);
-      const total = page.locator('#btcReplayTotalPnl');
-      assert.match(await total.textContent(), /\$\s?\+12,50/);
-      assert.equal(await total.getAttribute('data-result'), 'gain');
-      assert.equal(await total.evaluate(node => getComputedStyle(node).borderColor), 'rgb(51, 147, 110)');
-      const selectBox = await page.locator('#btcReplayTrade').boundingBox(), totalBox = await total.boundingBox();
-      assert(totalBox.x >= selectBox.x + selectBox.width && Math.abs(totalBox.y - selectBox.y) < 2);
-      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
-      const previous = await page.locator('#btcReplayTime').textContent();
-      await page.locator('#btcReplayCursor').fill('10');
-      assert.equal(await page.locator('#btcReplayEvents li:visible').count(), 0);
-      assert.notEqual(await page.locator('#btcReplayTime').textContent(), previous);
-      const risk = page.locator('#btcReplayTestRisk');
-      assert.equal(await page.locator('#btcReplayBaseRisk').textContent(), '$15');
-      const originalReads = reads;
-      const selectedTrade = await page.locator('#btcReplayTrade').inputValue();
-      await risk.fill('60');
-      assert.match(await total.textContent(), /\$\s?\+50,00/);
-      assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /\$\s?\+60,00/);
-      const scaledSummary = await page.locator('#btcReplaySummary').textContent();
-      assert.match(scaledSummary, /\$\s?\+60,00/);
-      assert(scaledSummary.includes(`Positiegrootte (model)0,2 ${asset}Initieel prijsrisico$40`));
-      assert.match(scaledSummary, /Initi.le SL\$81\.850/);
-      assert.match(await page.locator('#btcReplayStatus').textContent(), /\$60 modelbudget/);
-      assert.equal(await page.locator('#btcReplayTrade').inputValue(), selectedTrade);
-      assert.equal(await page.locator('#btcReplayCursor').inputValue(), '10');
-      assert.equal(await page.locator('#btcReplayEvents li:visible').count(), 0);
-      assert.equal(reads, originalReads);
-      await risk.fill('7,50');
-      assert.match(await total.textContent(), /\$\s?\+6,25/);
-      await risk.fill('0');
-      assert.equal(await risk.getAttribute('aria-invalid'), 'true');
-      assert.match(await total.textContent(), /\$\s?\+12,50/);
-      await risk.fill('');
-      assert.equal(await risk.getAttribute('aria-invalid'), 'false');
-      assert.match(await page.locator('#btcReplayStatus').textContent(), /\$15 modelbudget/);
-      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
-      await page.locator('#btcReplayPlay').click();
-      await page.waitForFunction(() => Number(document.querySelector('#btcReplayCursor').value) > 10);
-      await page.locator('#btcReplayPlay').click();
-      await page.locator('#btcReplayTrade').selectOption(open.id);
-      await page.locator('#btcReplaySummary').getByText('Ongerealiseerde bruto P&L').waitFor();
-      assert.match(await page.locator('#btcReplaySummary .btc-replay-loss').textContent(), /\$\s?[-\u2212]2,50.*dYdX-close/u);
-      await risk.fill('30');
-      assert.match(await page.locator('#btcReplaySummary .btc-replay-loss').textContent(), /\$\s?[-\u2212]5,00.*dYdX-close/u);
-      await risk.fill('');
-      await page.locator('#btcReplayTrade').selectOption(incomplete.id);
-      await page.locator('#btcReplaySummary .btc-replay-pnl').getByText('Onbekend').waitFor();
-      assert.match(await total.textContent(), /\$\s?\+12,50/);
-      listed = [incomplete, open];
-      await page.locator('#btcReplayLoad').click();
-      await page.locator('#btcReplayTotalPnl[data-result="loss"]').waitFor();
-      assert.match(await total.textContent(), /\$\s?[-\u2212]2,50/u);
-      assert.equal(await total.evaluate(node => getComputedStyle(node).borderColor), 'rgb(170, 76, 93)');
-      listed = [open, { ...trade, grossPnl: 2.5 }];
-      await page.locator('#btcReplayLoad').click();
-      await page.locator('#btcReplayTotalPnl[data-result="flat"]').waitFor();
-      assert.match(await total.textContent(), /\$\s?0,00/);
-      await risk.fill('30');
-      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="purple"]') }).click();
-      await page.locator('#btcReplaySummary').getByText('Gebroken Daily (Spot)').waitFor();
-      assert.equal(await page.locator('#btcReplayTitle').textContent(), `${asset} Purple Retest`);
-      assert.equal(await page.locator('#btcReplayTrade').inputValue(), purpleTrade.id);
-      assert.equal(await page.locator('#btcReplayTrade option').count(), 1);
-      assert.match(await total.textContent(), /\$\s?[-\u2212]15,00/u);
-      assert.equal(await risk.inputValue(), '30');
-      assert.equal(await page.locator('.btc-replay-entry').textContent(), 'Purple-entry');
-      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
-      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="atr-purple-plus"]') }).click();
-      await page.locator('#btcReplayTotalPnl[data-result="gain"]').waitFor();
-      await page.locator('#btcReplaySummary').getByText('Gebroken Daily (Spot)').waitFor();
-      assert.equal(await page.locator('#btcReplayTitle').textContent(), `${asset} ATR Purple + Retest`);
-      assert.equal(await page.locator('#btcReplayTrade').inputValue(), purplePlusTrade.id);
-      assert.match(await total.textContent(), /\$\s?\+9,00/);
-      assert(await page.locator('#btcReplayStrategy').evaluate(picker => picker.scrollWidth <= picker.clientWidth + 1));
-      await page.locator('#btcReplayStrategy label').filter({ hasText: 'Green' }).click();
-      await page.locator('#btcReplayTotalPnl[data-result="flat"]').waitFor();
-      assert.equal(await page.locator('#btcReplayTrade option').count(), 2);
-      assert.equal(await page.locator('#btcReplayTitle').textContent(), `${asset} Green Retest`);
-      if (asset !== 'BTC') {
-        replyMarket = 'BTC-USD';
-        await page.locator('#btcReplayLoad').click();
-        await page.locator('#btcReplayStatus').getByText(`Onverwachte markt of strategie in de ${asset} Green-retest.`).waitFor();
-        assert(await page.locator('#btcReplayTradePicker').isHidden());
-      }
-      replyMarket = market;
-      costModel = { takerFeeRate: .0005, partialFundingTrades: 1 };
-      listed = [incomplete, { ...open, costs: { entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: .5, netPnlUsd: -6,
-        fundingHours: 3, missingFundingHours: 1, exitFeeEstimated: true } }, { ...trade, costs: {
-        entryFeeUsd: 2, exitFeeUsd: 2, fundingPnlUsd: -1, netPnlUsd: 10,
-        fundingHours: 4, missingFundingHours: 0, exitFeeEstimated: false } }];
-      await page.locator('#btcReplayLoad').click();
-      await page.locator('#btcReplaySummary').getByText('Geschatte netto P&L').waitFor();
-      await risk.fill('');
-      assert.match(await total.textContent(), /\$\s?\+4,00/);
-      assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /\$\s?\+10,00/);
-      assert.match(await page.locator('#btcReplayStatus').textContent(), /0,05%?\s?%? taker per fill.*Funding onvolledig bij 1/);
-      const costs = page.locator('#btcReplaySummary');
-      assert.match(await costs.textContent(), /Bruto P&L.*Takerfees.*Funding/);
-      await risk.fill('30');
-      assert.match(await total.textContent(), /\$\s?\+8,00/);
-      await page.locator('#btcReplayTrade').selectOption(open.id);
-      await costs.getByText('Funding (onvolledig)', { exact: true }).waitFor();
-      assert.match(await costs.textContent(), /Ongerealiseerd.*geschatte uitstapfee/);
-      listed = [rollover, ...listed];
-      await page.locator('#btcReplayLoad').click();
-      const year = page.locator('#btcReplayYear');
-      await year.waitFor();
-      assert.deepEqual(await year.locator('option').allTextContents(), ['Alle jaren', '2026', '2025', '2024', '2023']);
-      const listReads = reads;
-      await year.selectOption('2025');
-      const select = page.locator('#btcReplayTrade');
-      assert.equal(await select.inputValue(), rollover.id);
-      assert.match(await select.locator('option:checked').textContent(), /01-01-2025/);
-      await page.locator('#btcReplayStatus').getByText(/2025: 1 gesloten trade/).waitFor();
-      assert.match(await total.textContent(), /\$\s?[-\u2212]10,00/u);
-      assert.match(await total.getAttribute('aria-label'), /gesloten P&L in 2025.*na takerfees/);
-      assert.equal(reads, listReads + 1);
-      const beforeEmpty = reads;
-      await year.selectOption('2024');
-      assert(await select.isHidden());
-      assert(await host.isHidden());
-      assert.match(await total.textContent(), /\$\s?0,00/);
-      assert.equal(reads, beforeEmpty);
-      await year.selectOption('2026');
-      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
-      assert.equal(await select.inputValue(), trade.id);
-      assert.match(await total.textContent(), /\$\s?\+20,00/);
-      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="purple"]') }).click();
-      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
-      assert.equal(await year.inputValue(), '2026');
-      await page.locator('#btcReplayStrategy label').filter({ has: page.locator('input[value="green"]') }).click();
-      await page.locator('#btcReplayStatus').getByText(/2026: 1 gesloten trade/).waitFor();
-      await year.selectOption('');
-      assert.equal(await select.locator('option').count(), 4);
-      assert.match(await total.textContent(), /\$\s?[-\u2212]2,00/u);
-      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
-      assert.deepEqual(errors, []);
-      console.log(`${asset} Green retest ${viewport.width}px: chart, net P&L, funding, risk, identity and scrub/play passed.`);
-      await page.goto('https://btc-replay.test/decentrader/map?source=open-v2-gold');
-      assert(await page.locator('#btcTradeReplay').isHidden());
-      await page.close();
+      if (saved) await page.addInitScript(() => sessionStorage.setItem('decentraderManualOverrideToken', 'synthetic-only'));
+      await page.addInitScript(() => {
+        const schedule = window.setInterval;
+        window.setInterval = (fn, delay, ...args) => {
+          if (delay === 60000 && fn.name === 'refresh') window.fixtureTick = fn;
+          return schedule(fn, delay, ...args);
+        };
+      });
+      await page.goto(base + '/decentrader/map?source=open-v2' + (asset === 'BTC' ? '' : '-' + asset.toLowerCase()));
+      await page.locator('#btcTradeReplay').waitFor();
+      return page;
     }
-  } finally { await browser.close(); }
-}
-run().catch(error => { console.error(error); process.exitCode = 1; });
+    function advance() {
+      now += 65000;
+      assert(client.closedHistory.reader instanceof ClosedAccountHistory);
+      client.closedHistory.reader.now = () => now;
+    }
+    for (const width of [1440, 390]) {
+      client.closedHistory = undefined;
+      rows = [official, official, { ...official, market: 'ZEC-USD' },
+        { ...official, createdAt: '2024-12-31T22:00:00.000Z', closedAt: '2024-12-31T23:01:00.000Z', realizedPnl: '0' }];
+      const page = await open(width, 'BTC');
+      const el = key => page.locator('#btcReplay' + key);
+      const submit = async token => {
+        if (token) await el('Token').fill(token);
+        const wait = page.waitForResponse(r => r.url().includes(endpoint));
+        await el('Load').click();
+        return await wait;
+      };
+      assert.equal((await submit('invalid')).status(), 401);
+      await el('Status').filter({ hasText: 'Geen toegang' }).waitFor();
+      assert(await el('History').isHidden());
+      const payload = await (await submit('synthetic-only')).text();
+      assert.doesNotMatch(payload, /synthetic-account|createdAtHeight|fixture-only|signature|ZEC-USD|strategy/);
+      await el('Summary').filter({ hasText: '3,808871' }).waitFor();
+      assert.equal(await el('Trade').locator('option').count(), 2);
+      assert.match(await el('TotalPnl').textContent(), /3,808871/);
+      assert.doesNotMatch(await page.locator('#btcTradeReplay').innerText(), /simulatie|gesimuleerd|modelbudget|Purple|Green/i);
+      await el('Year').selectOption('2025');
+      assert.equal(await el('Trade').locator('option').count(), 1);
+      assert.match(await el('TotalPnl').textContent(), /0,00 USDC/);
+      await el('Year').selectOption('');
+      advance();
+      rows.push({ ...official, createdAt: '2024-01-01T01:00:00.000Z', closedAt: '2026-12-19T13:15:00.000Z', realizedPnl: '-1.000007' });
+      const wait = page.waitForResponse(r => r.url().includes(endpoint));
+      await page.evaluate(() => window.fixtureTick());
+      const update = await (await wait).json();
+      assert(update.upsert && update.positions.length === 1);
+      await el('Summary').filter({ hasText: '-1,000007' }).waitFor();
+      assert.equal(await el('Trade').locator('option').count(), 3);
+      assert.match(await el('TotalPnl').textContent(), /2,808864/);
+      assert.equal((await (await submit()).json()).positions.length, 0);
+      await el('Rows').locator('button').nth(1).click();
+      assert.match(await el('Summary').textContent(), /3,808871/);
+      assert(await page.locator('#btcTradeReplay').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
+      await page.locator('#btcTradeReplay').screenshot({path: path.join(__dirname, '../dist/account-' + width + '.png')});
+      failure = true;
+      advance();
+      const outage = await submit();
+      assert.equal(outage.status(), 503);
+      const failed = await fetch(base + endpoint + '?market=BTC-USD', {headers});
+      assert.equal(failed.status, 503);
+      assert.doesNotMatch(await failed.text(), /private-error/);
+      await el('Status').filter({ hasText: 'niet beschikbaar' }).waitFor();
+      assert(await el('History').isHidden());
+      assert.equal(await el('Trade').locator('option').count(), 0);
+      failure = false;
+      advance();
+      rows[0] = rows[1] = { ...official, realizedPnl: null };
+      await submit();
+      await el('TotalPnl').filter({ hasText: 'onvolledig' }).waitFor();
+      await el('Token').fill('');
+      assert.equal(await el('Summary').textContent(), '');
+      await page.close();
+      console.log(width, 'auth, calendar, deduplication, late closure, refresh, no fallback on failure or missing field: OK');
+    }
+    client.closedHistory = undefined;
+    rows = [official];
+    const empty = await open(390, 'ETH', true);
+    await empty.locator('#btcReplayStatus').filter({ hasText: 'Geen gesloten posities' }).waitFor();
+    assert(await empty.locator('#btcReplayHistory').isHidden());
+    await empty.close();
+    for (const asset of ['PEPE','DOGE']) {
+      const blocked = await open(390, asset, true);
+      await blocked.locator('#btcReplayStatus').filter({ hasText: 'uitgeschakeld' }).waitFor();
+      await blocked.close();
+    }
+    if (process.argv[4]) {
+      // The audited export omits the on-chain height and wallet. Synthetic heights are
+      // used for this pagination/UI test only; no private data is part of this fixture.
+      const saved = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+      rows = saved.map((x, i) => ({...x, createdAtHeight: String(saved.length - i),
+        subaccountNumber: 0, size: '0', status: 'CLOSED'})).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+      client.closedHistory = undefined;
+      const reader = new ClosedAccountHistory((limit, before) => client.indexer.account
+        .getSubaccountPerpetualPositions('synthetic-account', 0, 'CLOSED', limit, undefined, before).then(r => r.positions));
+      const key = x => [x.direction, x.openedAt, x.closedAt, x.realizedPnl].join('|');
+      const sourceKey = x => key({direction:x.side, openedAt:Date.parse(x.createdAt),
+        closedAt:Date.parse(x.closedAt), realizedPnl:x.realizedPnl});
+      const markets = new Set(rows.map(r => r.market));
+      for (const market of markets) {
+        const source = rows.filter(r => r.market === market).map(sourceKey).sort();
+        const ingested = (await reader.forMarket(market)).positions.map(key).sort();
+        assert(source.length === ingested.length && source.every((v,i) => v === ingested[i]), 'Ingestion mismatch');
+      }
+      console.log(rows.length, 'rows across', markets.size, 'markets verified before account route restrictions');
+      let checked = 0;
+      for (const asset of ['BTC','ETH','ZEC','SOL','CRV','INJ','IMX','ARB','WLD']) {
+        const page = await open(1280, asset, true);
+        await page.locator('#btcReplayStatus').filter({ hasText: 'Gecontroleerd' }).waitFor();
+        const expected = rows.filter(x => x.market === asset + '-USD').sort((a,b) => b.closedAt.localeCompare(a.closedAt));
+        const count = await page.locator('#btcReplayTrade option').count();
+        assert.equal(count, expected.length);
+        const info = await page.evaluate(async url => (await fetch(url, {headers: {'X-Webhook-Token':'synthetic-only'}})).json(),
+          endpoint + '?market=' + asset + '-USD');
+        const byId = new Map(info.positions.map(x => [x.id, x]));
+        const ids = await page.locator('#btcReplayTrade option').evaluateAll(nodes => nodes.map(n => n.value));
+        assert.equal(new Set(ids).size, expected.length);
+        const got = ids.map(id => key(byId.get(id))).sort();
+        const want = expected.map(sourceKey).sort();
+        assert(got.every((x,i) => x === want[i]), 'Position mismatch');
+        if (count > 8) {
+          await page.locator('#btcReplayNext').click();
+          assert.equal(await page.locator('#btcReplayTrade').inputValue(), ids[8]);
+          await page.locator('#btcReplayTrade').selectOption(ids.at(-1));
+          assert.match(await page.locator('#btcReplayPage').textContent(), new RegExp('/ ' + count + '$'));
+        }
+        checked += count;
+        console.log(asset, count, 'positions matched');
+        await page.close();
+      }
+      console.log(checked, 'verified in supported windows of', saved.length, 'closed account rows');
+    }
+    assert.equal(forbidden, 0);
+    for (const {errors} of pages) assert.deepEqual(errors, []);
+    console.log('All dashboard checks passed; no exchange writes');
+  } catch (error) { console.error(error); process.exitCode = 1; }
+  finally { await browser?.close(); server.closeAllConnections(); server.close(); }
+});

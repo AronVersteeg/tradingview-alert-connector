@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Decentrader BTC Liquidity Timelapse</title>
-  <link rel="stylesheet" href="/assets/btc-spot-chart/chart.css">
+  <link rel="stylesheet" href="/assets/btc-spot-chart/chart.css?v=account-history-1">
   <style>
     :root {
       color-scheme: dark;
@@ -1613,90 +1613,29 @@
     </section>
 
     <section class="btc-trade-replay" id="btcTradeReplay" hidden>
-      <h2><span id="btcReplayTitle">Green Retest</span> <small>Gesimuleerd &middot; dYdX 1H</small></h2>
-      <div class="btc-replay-controls">
-        <fieldset id="btcReplayStrategy" class="btc-replay-strategy" aria-label="Reteststrategie">
-          <label><input type="radio" name="retest-strategy" value="green" checked><span>Green</span></label>
-          <label><input type="radio" name="retest-strategy" value="purple"><span>Purple</span></label>
-          <label><input type="radio" name="retest-strategy" value="atr"><span>ATR</span></label>
-          <label><input type="radio" name="retest-strategy" value="atr-purple"><span>ATR Purple</span></label>
-          <label><input type="radio" name="retest-strategy" value="atr-purple-plus"><span>ATR Purple +</span></label>
-          <label><input type="radio" name="retest-strategy" value="combo"><span>Combi</span></label>
-          <label><input type="radio" name="retest-strategy" value="zone"><span>Zone</span></label>
-        </fieldset>
-        <label id="btcReplayComboControls" class="btc-replay-combo" hidden>
-          <span id="btcReplayComboLabel">Strategievolgorde</span>
-          <input id="btcReplayCombo" type="text" autocomplete="off" spellcheck="false" maxlength="100">
-        </label>
-        <label id="btcReplaySizingControls" class="btc-replay-sizing-switch" hidden>
-          Sizingmodel
-          <select id="btcReplaySizing">
-            <option value="risk-and-collateral">Risico + onderpand</option>
-            <option value="">Budgetmodel (theoretisch)</option>
-          </select>
-        </label>
-        <div id="btcReplaySizingInputs" class="btc-replay-risk" hidden>
-          <label class="btc-replay-risk-box" for="btcReplaySizingEquity">
-            Modelkapitaal $
-            <input id="btcReplaySizingEquity" type="text" inputmode="decimal" autocomplete="off" maxlength="10">
-          </label>
-          <label id="btcReplaySizingBasisControls" class="btc-replay-sizing-switch" hidden>
-            Budgetbron
-            <select id="btcReplaySizingBasis">
-              <option value="usd">Bedrag ($)</option>
-              <option value="percent">Percentage</option>
-            </select>
-          </label>
-          <label id="btcReplaySizingPctControls" class="btc-replay-risk-box" for="btcReplaySizingPct" hidden>
-            Risico %
-            <input id="btcReplaySizingPct" type="text" inputmode="decimal" autocomplete="off" value="10" maxlength="6">
-          </label>
-        </div>
-        <button type="button" id="btcReplayLoad">Trades laden</button>
-        <select id="btcReplayYear" class="btc-replay-year" aria-label="P&amp;L filteren op jaar" hidden>
-          <option value="">Alle jaren</option>
-        </select>
+      <h2><span id="btcReplayTitle">Retest</span> <small>dYdX Indexer &middot; Gesloten accountposities &middot; Subaccount&nbsp;0</small></h2>
+      <div class="btc-replay-controls" id="btcReplayControls">
+        <input id="btcReplayToken" type="password" aria-label="API-token voor dYdX" placeholder="API-token" autocomplete="off" hidden>
+        <button type="button" id="btcReplayLoad">Posities laden</button>
+        <select id="btcReplayYear" class="btc-replay-year" aria-label="Sluitingsjaar Amsterdam" hidden></select>
         <div id="btcReplayTradePicker" class="btc-replay-picker" hidden>
-          <select id="btcReplayTrade" aria-label="Gesimuleerde trade"></select>
-          <output id="btcReplayTotalPnl" class="btc-replay-total-pnl"></output>
-          <output id="btcReplayPhasePnl" hidden></output>
-        </div>
-        <div id="btcReplayRiskControls" class="btc-replay-risk" hidden>
-          <div class="btc-replay-risk-box">
-            <span id="btcReplayBaseRiskLabel">Modelbudget</span>
-            <output id="btcReplayBaseRisk" aria-labelledby="btcReplayBaseRiskLabel"></output>
-          </div>
-          <label id="btcReplayTestRiskControls" class="btc-replay-risk-box" for="btcReplayTestRisk">
-            Testbudget $
-            <input id="btcReplayTestRisk" type="text" inputmode="decimal" autocomplete="off" maxlength="12">
-          </label>
-          <span id="btcReplayRiskError" class="btc-replay-risk-error" role="status" hidden>Ongeldig bedrag. Modelbudget toegepast.</span>
+          <select id="btcReplayTrade" aria-label="Gesloten dYdX-positie"></select>
+          <output id="btcReplayTotalPnl" class="btc-replay-total-pnl" aria-label="Som gerapporteerde P&amp;L"></output>
         </div>
       </div>
       <p id="btcReplayStatus" role="status"></p>
-      <div id="btcReplayCanvas" class="btc-replay-canvas" hidden></div>
-      <div id="btcReplayPlayback" class="btc-replay-controls" hidden>
-        <button type="button" id="btcReplayPlay" title="Afspelen" aria-label="Afspelen">&#9654;</button>
-        <input type="range" id="btcReplayCursor" min="1" max="1" value="1" aria-label="Replay tot candle">
-        <output id="btcReplayTime"></output>
-      </div>
-      <div id="btcReplayLegend" class="btc-replay-legend" hidden>
-        <span class="btc-replay-entry">Green-entry</span>
-        <span class="btc-replay-exit">Stop-exit</span>
-        <span class="btc-replay-yellow">Yellow</span>
-        <span class="btc-replay-stop">Gesimuleerde SL</span>
-        <span class="btc-replay-fractal">Fractal: pivot en bevestiging</span>
-      </div>
       <dl id="btcReplaySummary" class="btc-replay-summary" hidden></dl>
-      <section id="btcReplayComparison" class="btc-replay-comparison" aria-labelledby="btcReplayComparisonTitle" hidden>
+      <div id="btcReplayHistory" hidden>
+        <table aria-label="Gesloten dYdX-posities">
+          <thead><tr><th>Sluiting (NL)</th><th>Richting</th><th>Volume</th><th>Instap</th><th>Uitstap</th><th>P&amp;L (USDC)</th></tr></thead>
+          <tbody id="btcReplayRows"></tbody>
+        </table>
         <div class="btc-replay-controls">
-          <h3 id="btcReplayComparisonTitle">Vergelijk met dYdX-uitvoering</h3>
-          <button type="button" id="btcReplayLoadExecution">Uitvoering laden</button>
+          <button type="button" id="btcReplayPrev" aria-label="Nieuwere posities" title="Nieuwere posities">&#8592;</button>
+          <output id="btcReplayPage"></output>
+          <button type="button" id="btcReplayNext" aria-label="Oudere posities" title="Oudere posities">&#8594;</button>
         </div>
-        <p id="btcReplayComparisonStatus" role="status" hidden></p>
-        <dl id="btcReplayExecution" class="btc-replay-summary" hidden></dl>
-      </section>
-      <ol id="btcReplayEvents" class="btc-replay-events" aria-label="Tradeverloop" hidden></ol>
+      </div>
     </section>
 
     <section class="dom-observer-panel" id="domObserverPanel" aria-live="polite">
@@ -1888,7 +1827,7 @@
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
   <script defer src="/assets/btc-spot-chart/chart.js?v=purple-frames-1"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=execution-reconciliation-1"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=account-history-1"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');

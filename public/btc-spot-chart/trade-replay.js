@@ -1,682 +1,214 @@
-import { comparableRetestDelta, compareRetestWithExecution } from './retest-comparison.mjs?v=execution-reconciliation-1';
-
 const root = document.getElementById('btcTradeReplay');
-const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
-const market = markets.get(new URLSearchParams(location.search).get('source'));
-if (root && market) init(market);
+const source = new URLSearchParams(location.search).get('source');
+const assets = ['ETH', 'SOL', 'ZEC', 'INJ', 'WLD', 'IMX', 'CRV', 'ARB', 'DOGE', 'PEPE'];
+const asset = source === 'open-v2' ? 'BTC' : assets.find(a => source === 'open-v2-' + a.toLowerCase());
+if (root && asset) init(asset + '-USD');
 
 function init(market) {
-  const asset = market.split('-')[0];
-  const zoneOnly = asset === 'DOGE' || asset === 'PEPE';
+  const el = key => document.getElementById('btcReplay' + key);
+  const status = el('Status'), load = el('Load'), year = el('Year'), trade = el('Trade');
+  const input = el('Token'), manual = document.getElementById('manualOverrideToken');
+  const picker = el('TradePicker'), summary = el('Summary'), history = el('History');
+  const total = el('TotalPnl'), prev = el('Prev'), next = el('Next');
+  const zone = 'Europe/Amsterdam';
+  const date = new Intl.DateTimeFormat('nl-NL', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' });
+  const calendar = new Intl.DateTimeFormat('nl-NL', { timeZone: zone, year: 'numeric' });
+  const amount = new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 6, signDisplay: 'exceptZero' });
+  const raw = value => value == null ? 'Onbekend' : value.replace('.', ',');
+  const pnl = value => value == null ? 'Onbekend' : amount.format(value);
+  const pageSize = 8;
+  let rows = [], visible = [], revision, checkedAt, request, interval;
   root.hidden = false;
-  const el = id => document.getElementById(`btcReplay${id}`);
-  const title = el('Title'), strategySwitch = el('Strategy');
-  const combo = el('Combo'), comboControls = el('ComboControls'), comboLabel = el('ComboLabel');
-  const load = el('Load'), year = el('Year'), select = el('Trade'), summary = el('Summary'), events = el('Events');
-  select.setAttribute('aria-label', `Gesimuleerde ${asset}-trade`);
-  const picker = el('TradePicker'), totalPnl = el('TotalPnl');
-  const riskControls = el('RiskControls'), baseRisk = el('BaseRisk'), testRisk = el('TestRisk');
-  const riskError = el('RiskError');
-  const sizing = el('Sizing'), sizingControls = el('SizingControls');
-  const sizingInputs = el('SizingInputs'), sizingEquity = el('SizingEquity'), sizingBasis = el('SizingBasis');
-  const sizingBasisControls = el('SizingBasisControls'), sizingPct = el('SizingPct'), sizingPctControls = el('SizingPctControls');
-  const testRiskControls = el('TestRiskControls');
-  sizingControls.hidden = false;
-  sizing.value = 'risk-and-collateral';
-  const status = el('Status'), host = el('Canvas'), cursor = el('Cursor'), play = el('Play');
-  const playback = el('Playback'), time = el('Time'), legend = el('Legend');
-  const comparison = el('Comparison'), loadExecution = el('LoadExecution');
-  const comparisonStatus = el('ComparisonStatus'), execution = el('Execution');
-  const date = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', dateStyle: 'short', timeStyle: 'short' });
-  const exitYear = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', year: 'numeric' });
-  const clock = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
-  const day = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', month: 'short', day: 'numeric' });
-  const priceDigits = asset === 'PEPE' ? 10 : asset === 'DOGE' ? 6 : asset === 'BTC' ? 2 : 4;
-  const price = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: priceDigits });
-  const pnlMoney = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', signDisplay: 'exceptZero' });
-  const feePercent = new Intl.NumberFormat('nl-NL', { style: 'percent', maximumFractionDigits: 3 });
-  const quantity = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 6 });
-  const hourMs = 3_600_000;
-  let chart, candles, entryPoint, exitPoint, stops, fractalMarkers, annotations, snapshot, timer, nonce = 0;
-  let list, riskBudget, riskFactor = 1;
-  let liveSignals, executionMessage = '';
-  let strategy = 'green', listRequest = 0;
-  const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
-    atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
-    'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' }, zone: { name: 'Zone', color: '#81caf0' } };
-  const comboPresets = {
-    BTC: 'atr-purple-plus,atr-purple,atr', ZEC: 'atr-purple,green,atr-purple-plus',
-    DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
-    IMX: 'atr,green', ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
-  };
-  const zonePresets = { BTC: 'atr', ETH: 'atr', ZEC: 'purple', WLD: 'atr,purple', IMX: 'green,purple',
-    CRV: 'purple', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'atr-purple,atr', SOL: 'atr-purple-plus,atr-purple,atr', INJ: 'purple' };
-  const selections = { combo: comboPresets[asset], zone: zonePresets[asset] };
-  const usesModes = value => value === 'combo' || value === 'zone';
-  const strategyName = () => strategies[strategy].name;
-  const entryStyle = trade => strategies[trade?.entryMode ?? strategy] ?? strategies[strategy];
-  const entryLegend = legend.querySelector('.btc-replay-entry');
-  function showStrategy() {
-    root.dataset.strategy = strategy;
-    el('PhasePnl').hidden = true;
-    title.textContent = `${asset} ${strategyName()} Retest`;
-    comboControls.hidden = !usesModes(strategy);
-    if (usesModes(strategy)) {
-      combo.value = selections[strategy];
-      combo.setAttribute('aria-invalid', 'false');
-      comboLabel.textContent = strategy === 'zone' ? 'Impulsvolgorde (beste achteraf ingevuld)' : 'Strategievolgorde';
-    }
-    entryLegend.style.removeProperty('color');
-    entryLegend.textContent = `${strategyName()}-entry`;
-  }
-  showStrategy();
-
-  const percentBudget = () => sizing.value === 'risk-and-collateral' && sizingBasis.value === 'percent';
-
-  function decimal(raw) {
-    return /^\d+(?:[.,]\d{0,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+  el('Title').textContent = asset + ' Retest';
+  if (['DOGE', 'PEPE'].includes(asset)) {
+    el('Controls').hidden = true;
+    status.textContent = 'Accounttoegang is uitgeschakeld voor deze markt.';
+    return;
   }
 
-  function scenarioInputs() {
-    const rawBudget = testRisk.value.trim(), rawEquity = sizingEquity.value.trim();
-    const usd = rawBudget ? decimal(rawBudget) : 15;
-    const equity = rawEquity ? decimal(rawEquity) : Math.round((Number.isFinite(usd) ? usd : 15) * 1000) / 100;
-    const pct = decimal(sizingPct.value.trim());
-    const budget = percentBudget() ? Math.round(equity * pct) / 100 : usd;
-    if (!(equity >= 0.01 && equity <= 100_000 && budget >= 0.01 && budget <= Math.min(10_000, equity)) ||
-        (percentBudget() && !(pct > 0 && pct <= 100))) return;
-    return { budget, equity, sizingPolicy: sizing.value };
+  function clear(message) {
+    request?.abort();
+    request = undefined;
+    clearInterval(interval);
+    rows = [];
+    visible = [];
+    revision = checkedAt = undefined;
+    picker.hidden = year.hidden = summary.hidden = history.hidden = true;
+    [trade, year, total, summary, el('Rows'), el('Page')].forEach(node => node.replaceChildren());
+    load.disabled = false;
+    load.textContent = 'Posities laden';
+    status.textContent = message;
   }
 
-  function updateSizingControls() {
-    sizingInputs.hidden = !sizing.value;
-    sizingBasisControls.hidden = sizing.value !== 'risk-and-collateral';
-    sizingPctControls.hidden = !percentBudget();
-    testRiskControls.hidden = percentBudget();
-  }
-  updateSizingControls();
-
-  function sizingSelectionChanged() {
-    updateSizingControls();
-    return showList();
-  }
-
-  async function read(id) {
-    const selectedStrategy = strategy;
-    const label = strategyName();
-    const query = new URLSearchParams({ market, strategy: selectedStrategy });
-    let modes;
-    if (usesModes(selectedStrategy)) {
-      modes = id && list ? list.modes : combo.value.split(',').map(mode => mode.trim().toLowerCase());
-      const valid = modes.length >= (selectedStrategy === 'zone' ? 1 : 2) && new Set(modes).size === modes.length &&
-        modes.every(mode => !usesModes(mode) && Object.hasOwn(strategies, mode)) &&
-        (!modes.includes('atr-purple-plus') || modes.includes('atr-purple'));
-      if (!id) combo.setAttribute('aria-invalid', String(!valid));
-      if (!valid) throw new Error(selectedStrategy === 'zone' ? 'Gebruik één of meer verschillende impulsmodi. ATR Purple+ vereist ook ATR Purple.' : 'Gebruik minimaal twee verschillende modi. ATR Purple+ vereist ook ATR Purple.');
-      query.set('modes', modes.join(','));
-    }
-    if (id) query.set('id', id);
-    let inputs;
-    if (id ? list?.sizingScenario : sizing.value) {
-      inputs = id ? { budget: list.riskBudgetUsd, equity: list.sizingScenario.equity,
-        sizingPolicy: list.sizingScenario.sizingPolicy } : scenarioInputs();
-      if (!inputs) throw new Error('Ongeldig modelkapitaal of risicobudget.');
-      query.set('sizingBudget', String(inputs.budget));
-      query.set('sizingEquity', String(inputs.equity));
-      query.set('sizingPolicy', inputs.sizingPolicy);
-    }
-    const endpoint = usesModes(selectedStrategy) ? `${selectedStrategy}-retest` : 'green-retest';
-    const response = await fetch(`/open-liquidity/v2/${endpoint}?${query}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`${asset} ${label}-retest tijdelijk niet beschikbaar.`);
-    const data = await response.json();
-    if (data.market !== market || data.strategy !== selectedStrategy ||
-      Boolean(data.sizingScenario) !== Boolean(inputs) || inputs && (data.riskBudgetUsd !== inputs.budget ||
-        data.sizingScenario?.equity !== inputs.equity || data.sizingScenario?.sizingPolicy !== inputs.sizingPolicy) ||
-      modes && data.modes?.join(',') !== modes.join(',')) throw new Error(`Onverwachte markt of strategie in de ${asset} ${label}-retest.`);
-    if (id && inputs && ['sizingMode', 'stepSize', 'initialMarginFraction'].some(key =>
-      data.sizingScenario[key] !== list.sizingScenario[key])) {
-      throw new Error('dYdX-marktspecificaties zijn gewijzigd. Laad de trades opnieuw.');
-    }
-    return data;
-  }
-
-  async function makeChart() {
-    if (chart) return;
-    const lib = await import('./vendor/lightweight-charts-5.2.1.mjs');
-    if (chart) return;
-    chart = lib.createChart(host, {
-      autoSize: true,
-      layout: { background: { color: '#141a23' }, textColor: '#a9b6c8' },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#242e3b' } },
-      rightPriceScale: { borderColor: '#35435a' },
-      timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#35435a',
-        tickMarkFormatter: (stamp, kind) => (kind >= lib.TickMarkType.Time ? clock : day).format(stamp * 1000) },
-      localization: { timeFormatter: stamp => date.format(stamp * 1000) }
-    });
-    const priceFormat = { type: 'price', precision: priceDigits, minMove: 10 ** -priceDigits };
-    candles = chart.addSeries(lib.CandlestickSeries, {
-      upColor: '#28b9a2', downColor: '#ec6171', wickUpColor: '#28b9a2', wickDownColor: '#ec6171',
-      borderVisible: false, lastValueVisible: false, priceLineVisible: false, priceFormat
-    });
-    const markerOptions = { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 5,
-      lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat };
-    entryPoint = chart.addSeries(lib.LineSeries, { ...markerOptions, color: '#68e2a6' });
-    exitPoint = chart.addSeries(lib.LineSeries, { ...markerOptions, color: '#eea9ce' });
-    stops = chart.addSeries(lib.LineSeries, { ...markerOptions, color: '#69aaff', lineVisible: true,
-      lineWidth: 2, lineType: lib.LineType.WithSteps, pointMarkersRadius: 3 });
-    fractalMarkers = lib.createSeriesMarkers(candles, []);
-    annotations = {
-      labels: [], pivots: [], sizing: null,
-      autoscaleInfo() { return this.sizing ? { priceRange: { minValue: this.sizing.price, maxValue: this.sizing.price } } : null; },
-      paneViews() { return [{ renderer: () => ({ draw: target => target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-        const x = at => chart.timeScale().timeToCoordinate(Math.floor(at / hourMs) * 3600);
-        ctx.save(); ctx.font = '11px sans-serif';
-        if (this.sizing) {
-          const left = x(this.sizing.from), right = x(this.sizing.to), y = candles.priceToCoordinate(this.sizing.price);
-          if (left !== null && right !== null && y !== null && right > left) {
-            ctx.strokeStyle = '#a9b6c8'; ctx.setLineDash([3, 4]);
-            ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
-            ctx.setLineDash([]);
-          }
-        }
-        let previousLabel = -100;
-        for (const line of this.labels) {
-          const pos = x(line.at);
-          if (pos === null || pos < 0 || pos > mediaSize.width) continue;
-          ctx.strokeStyle = line.color; ctx.globalAlpha = .6;
-          ctx.beginPath(); ctx.moveTo(pos, 20); ctx.lineTo(pos, mediaSize.height); ctx.stroke();
-          if (pos - previousLabel >= 24) {
-            ctx.globalAlpha = 1; ctx.fillStyle = line.color;
-            ctx.fillText(line.label, Math.min(pos + 3, mediaSize.width - 25), 14);
-            previousLabel = pos;
-          }
-        }
-        ctx.globalAlpha = 1; ctx.strokeStyle = '#f9a365';
-        for (const f of this.pivots) {
-          const left = x(f.at), right = x(f.confirmedAt), y = candles.priceToCoordinate(f.price);
-          if (left === null || right === null || y === null) continue;
-          ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
-          ctx.setLineDash([]); ctx.beginPath(); ctx.arc(right, y, 3.4, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.restore();
-      }) }) }]; }
-    };
-    candles.attachPrimitive(annotations);
-  }
-
-  function pause() {
-    clearInterval(timer);
-    timer = undefined;
-    play.textContent = '\u25B6';
-    play.title = 'Afspelen';
-    play.setAttribute('aria-label', play.title);
-  }
-
-  function render(fit) {
-    if (!snapshot?.candles.length) return;
-    const shown = snapshot.candles.slice(0, Number(cursor.value));
-    const through = (shown.at(-1).time + 3600) * 1000;
-    const times = new Set(shown.map(row => row.time));
-    const candleTime = at => Math.floor(at / hourMs) * 3600;
-    const point = (at, value) => Number.isFinite(at) && Number.isFinite(value) && at < through && times.has(candleTime(at))
-      ? [{ time: candleTime(at), value }] : [];
-    const trade = snapshot.trade;
-    const entryMode = trade.entryMode ?? strategy;
-    const entryColor = entryStyle(trade).color;
-    const color = entryMode === 'green' ? '#58ce92' : entryColor;
-    candles.setData([...shown.map(row => row.time === candleTime(snapshot.trade.signalAt)
-      ? { ...row, color, wickColor: color } : row), { time: through / 1000 }]);
-    entryPoint.applyOptions({ color: entryColor });
-    entryPoint.setData(point(snapshot.trade.openedAt, snapshot.trade.entryPrice));
-    exitPoint.setData(point(snapshot.trade.closedAt, snapshot.trade.exitPrice));
-    const path = new Map();
-    for (const stop of trade.stops) {
-      for (const row of point(stop.at, stop.price)) path.set(row.time, row);
-      if (stop.at === through && stop.at > trade.openedAt) path.set(through / 1000, { time: through / 1000, value: stop.price });
-    }
-    const endpoint = Math.min(trade.closedAt ?? Infinity, shown.at(-1).time * 1000);
-    const lastStop = trade.stops.filter(step => step.at <= endpoint).at(-1);
-    if (lastStop && times.has(candleTime(endpoint))) path.set(candleTime(endpoint), { time: candleTime(endpoint), value: lastStop.price });
-    stops.setData([...path.values()].sort((left, right) => left.time - right.time));
-    const fractals = window.BtcHourlyFractalBoxes?.buildHourlyFractalBoxes(shown, through).fractals || [];
-    fractalMarkers.setMarkers(fractals.map(row => ({ time: row.pivotTime,
-      position: row.type === 'HIGH' ? 'aboveBar' : 'belowBar', color: '#a9b6c8',
-      shape: row.type === 'HIGH' ? 'arrowDown' : 'arrowUp', size: .55 })));
-    annotations.labels = [
-      { at: trade.openedAt, label: 'E', color: entryColor },
-      ...trade.yellows.map((row, index) => ({ at: row.at, label: 'Y' + (index + 1), color: '#f3d25c' })),
-      ...(trade.closedAt === undefined ? [] : [{ at: trade.closedAt, label: 'X', color: '#eea9ce' }])
-    ].filter(row => row.at < through || row.at === through && row.label.startsWith('Y')).sort((a, b) => a.at - b.at);
-    annotations.pivots = [...new Map([trade.sizingFractal, ...trade.yellows
-      .filter(row => row.at <= through && row.result === 'TIGHTENED').map(row => row.fractal)]
-      .filter(f => f && f.confirmedAt <= through).map(f => [f.at + '|' + f.price, f])).values()];
-    annotations.sizing = trade.openedAt < through ? {
-      from: Math.max(shown[0].time * 1000, trade.sizingFractal?.at ?? trade.signalAt),
-      to: endpoint, price: trade.sizingStop
-    } : null;
-    for (const row of events.children) {
-      const at = Number(row.dataset.at);
-      row.hidden = at > through || at === through && !row.classList.contains('btc-replay-yellow-event');
-    }
-    time.textContent = date.format(through);
-    if (fit) chart.timeScale().fitContent();
-  }
-
-  function pnl(trade) {
-    if (Number.isFinite(trade.costs?.netPnlUsd)) {
-      const { costs } = trade;
-      const note = costs.exitFeeEstimated ? 'Ongerealiseerd · inclusief geschatte uitstapfee' : 'Gesloten in de retest';
-      return { label: costs.missingFundingHours ? 'Retest P&L na fees' : 'Retest netto P&L', value: costs.netPnlUsd * riskFactor,
-        note: costs.missingFundingHours ? `${note} · funding onvolledig` : note };
-    }
-    if (trade.status === 'CLOSED' && Number.isFinite(trade.grossPnl)) {
-      return { label: 'Geschatte bruto P&L', value: trade.grossPnl * riskFactor, note: 'Gesloten in de retest' };
-    }
-    if (trade.status === 'OPEN' && Number.isFinite(trade.markToMarket?.grossPnl)) {
-      return { label: 'Ongerealiseerde bruto P&L', value: trade.markToMarket.grossPnl * riskFactor,
-        note: `dYdX-close ${date.format(trade.markToMarket.at)} @ $${price.format(trade.markToMarket.price)}` };
-    }
-    return { label: list?.costModel ? 'Geschatte netto P&L' : 'Geschatte bruto P&L', note: 'Onbekend' };
-  }
-
-  function tradeSummary(trade) {
-    const estimate = pnl(trade);
-    const gross = trade.grossPnl ?? trade.markToMarket?.grossPnl;
-    const costs = trade.costs;
-    const formatPnl = value => pnlMoney.format(value * riskFactor);
-    const entries = [
-      [estimate.label, estimate.value === undefined ? '—' : pnlMoney.format(estimate.value), estimate.note],
-      ...(costs ? [
-        ['Bruto P&L', formatPnl(gross)],
-        [costs.exitFeeEstimated ? 'Takerfees (incl. geschatte exit)' : 'Takerfees', formatPnl(-costs.entryFeeUsd - costs.exitFeeUsd)],
-        [costs.missingFundingHours ? 'Funding (onvolledig)' : 'Funding',
-          costs.fundingHours > 0 && costs.missingFundingHours === costs.fundingHours ? 'Onbekend'
-            : formatPnl(costs.fundingPnlUsd)]
-      ] : []),
-      ['Begin', `${trade.direction.toUpperCase()} · ${date.format(trade.openedAt)} · $${price.format(trade.entryPrice)}`],
-      ...(trade.entryMode ? [['Entrystrategie', entryStyle(trade).name]] : []),
-      ['Gebroken gaprand', '$' + price.format(trade.gapEdge)],
-      ...(trade.dailyLevels?.length ? [['Gebroken Daily (Spot)', trade.dailyLevels.map(value => '$' + price.format(value)).join(' / ')]] : []),
-      ['Sizing-SL', '$' + price.format(trade.sizingStop)],
-      ['Initiële SL', '$' + price.format(trade.initialStop)],
-      ['Positiegrootte (model)', `${quantity.format(trade.size * riskFactor)} ${asset}`],
-      ...(trade.sizingEvidence ? [['Grootte vóór uitvoeringscheck', `${quantity.format(trade.sizingEvidence.requestedSize)} ${asset}`],
-        ['Sizinglimiet', trade.sizingEvidence.limitedBy.map(cap => ({
-        riskCappedNotional: 'Fractalrisico', hardCollateralCappedNotional: 'Vrij onderpand', executionRiskHeadroom: 'Risicobuffer bij uitvoering'
-      })[cap] || cap).join(' / ')], ['Prijsreferentie sizing', `$${price.format(trade.sizingEvidence.referencePrice)} · ${
-        trade.sizingEvidence.referenceSource === 'logged-indexer' ? 'dYdX-indexer uit live log' : 'geschat met uuropening'}`]] : []),
-      ['Initieel prijsrisico (model)', '$' + price.format(trade.riskUsd * riskFactor)],
-      ['TP', 'Geen'],
-      ['Exitcandle', trade.closedAt === undefined ? (trade.status === 'INCOMPLETE' ? 'Onbekend: dYdX-data ontbreekt' : 'Open in retest')
-        : `${date.format(trade.closedAt)} · $${price.format(trade.exitPrice)}`]
-    ];
-    summary.replaceChildren(...entries.map(([label, value, note], index) => {
-      const pair = document.createElement('div'), title = document.createElement('dt'), data = document.createElement('dd');
-      title.textContent = label; data.textContent = value; pair.append(title, data);
-      if (index === 0) {
-        pair.className = 'btc-replay-pnl';
-        if (estimate.value > 0) data.className = 'btc-replay-gain';
-        else if (estimate.value < 0) data.className = 'btc-replay-loss';
-        const caption = document.createElement('small');
-        caption.textContent = note;
-        data.append(caption);
-      }
-      return pair;
-    }));
-  }
-
-  function showExecutionComparison() {
-    const trade = snapshot?.trade;
-    comparison.hidden = zoneOnly || !list;
-    execution.hidden = true;
-    execution.replaceChildren();
-    comparisonStatus.hidden = true;
-    if (comparison.hidden) return;
-    const setupMode = signal => ({ 'green-line': 'green', 'atr-line': 'atr', 'purple-green-trail': 'purple',
-      'atr-purple-line': 'atr-purple', 'atr-purple-plus-line': 'atr-purple-plus' })[signal.setup];
-    const modes = list.strategy === 'zone' ? [...new Set([...list.modes, 'atr-purple', 'purple'])] : list.strategy === 'combo' ? list.modes : [list.strategy];
-    const candidates = trade ? liveSignals?.filter(signal => signal.signalAt === trade.signalAt &&
-      signal.direction === trade.direction && setupMode(signal) === (trade.entryMode ?? list.strategy)) : [];
-    const candidate = candidates?.length === 1 ? candidates[0] : undefined;
-    const duplicatePosition = candidate?.position && liveSignals.filter(row => row.position?.id === candidate.position.id).length !== 1;
-    const matchedSignal = duplicatePosition ? undefined : candidate;
-    const match = matchedSignal?.position && compareRetestWithExecution(trade, [matchedSignal.position]);
-    const message = executionMessage || (candidates?.length > 1 || duplicatePosition ? 'Live-uitvoering niet eenduidig gekoppeld.'
-      : Array.isArray(liveSignals) && trade && !matchedSignal ? 'Geen uitvoering gekoppeld in de beschikbare live historie; dit bewijst niet dat er niet is gehandeld.'
-      : liveSignals?.length === 0 ? 'Geen bevestigde live signalen in de beschikbare historie.' : '');
-    if (message) {
-      comparisonStatus.textContent = message;
-      comparisonStatus.hidden = false;
-    }
-    const rows = [];
-    if (matchedSignal) {
-      const live = matchedSignal.position;
-      rows.push(['Binance-signaal', `${date.format(matchedSignal.signalAt)} → ${date.format(matchedSignal.closedAt)}`]);
-      if (live) {
-        rows.push(['Live entry', `${date.format(live.openedAt)} · $${price.format(live.entryPrice)}`]);
-        rows.push(['dYdX werkelijk gerealiseerd', live.status === 'CLOSED' && Number.isFinite(live.execution?.reportedPnl)
-          ? `${pnlMoney.format(live.execution.reportedPnl)} USDC` : live.status === 'OPEN' ? 'Open' : 'Onbekend']);
-        if (live.status === 'CLOSED' && Number.isFinite(live.closedAt) && Number.isFinite(live.exitPrice)) {
-          rows.push(['Werkelijke exit', `${date.format(live.closedAt)} · $${price.format(live.exitPrice)}`]);
-        }
-      } else rows.push(['dYdX-uitvoering', 'Geen eenduidige indexerpositie gekoppeld']);
-      if (match) {
-        rows.push(['Werkelijk gevuld', `${quantity.format(match.size)} ${asset}`],
-          ['dYdX funding (apart)', Number.isFinite(live.execution.reportedFunding) ? pnlMoney.format(live.execution.reportedFunding) : 'Onbekend']);
-        const delta = comparableRetestDelta(match);
-        if (delta) rows.push(['Retest geschat op live grootte', pnlMoney.format(delta.modelAtLiveSize)],
-          ['Verschil (retest min dYdX)', `${pnlMoney.format(delta.modelMinusLive)} · funding en fees blijven modelwaarden`]);
-        else {
-          if (live.execution.sizeComparable === true && match.retestBasis === 'partial-funding') {
-            rows.push(['Retest op live grootte, na fees', `${pnlMoney.format(match.retestPnl)} · funding onvolledig`]);
-          }
-          rows.push(['Netto verschil op live grootte', 'Niet berekend: positievolume of modelkosten niet volledig vergelijkbaar']);
-        }
-      }
-    }
-    const explanations = { 'dydx-hour-missing': 'dYdX-entryuur ontbreekt', 'position-already-open': 'al een positie open',
-      'fractal-history-incomplete': 'onvoldoende dYdX-fractalhistorie', 'fractal-stop-invalid': 'geen geldige sizingfractal',
-      'below-order-minimum': 'onder de dYdX-minimumgrootte', 'initial-stop-invalid': 'initiële stop niet geldig in de simulatie' };
-    for (const signal of (liveSignals ?? []).filter(row => modes.includes(setupMode(row))).slice(0, 8)) {
-      if (list.trades.some(row => row.openedAt === signal.closedAt && row.direction === signal.direction &&
-          (row.entryMode ?? list.strategy) === setupMode(signal))) continue;
-      const skip = list.skippedSignals?.find(row => row.signalAt === signal.signalAt && row.direction === signal.direction);
-      const pending = list.pendingSignals?.some(row => row.time * 1000 === signal.signalAt);
-      const through = list.incompleteAt ?? list.through;
-      const why = explanations[skip?.reason] ?? (pending
-        ? 'wacht op het gesloten dYdX-entryuur' : signal.closedAt >= through
-          ? 'valt buiten geverifieerde Retest-dekking' : 'geen gesimuleerde entry in deze modus');
-      rows.push([`Live signaal ${date.format(signal.signalAt)}`, `Geen Retest-entry: ${why}.`]);
-    }
-    execution.replaceChildren(...rows.map(([label, value]) => {
-      const pair = document.createElement('div'), term = document.createElement('dt'), data = document.createElement('dd');
+  function selectPosition(index) {
+    const row = visible[index];
+    if (!row) return;
+    trade.selectedIndex = index;
+    summary.replaceChildren(...[
+      ['Positie', row.direction + ' ' + market],
+      ['Geopend (NL)', date.format(row.openedAt)],
+      ['Gesloten (NL)', date.format(row.closedAt)],
+      ['Volume geopend', raw(row.sumOpen)],
+      ['Gemiddelde instap', raw(row.entryPrice)],
+      ['Gemiddelde uitstap', raw(row.exitPrice)],
+      ['Gerealiseerde P&L (USDC)', raw(row.realizedPnl)],
+      ['Funding apart (USDC)', raw(row.netFunding)]
+    ].map(([label, value]) => {
+      const field = document.createElement('div'), term = document.createElement('dt'), data = document.createElement('dd');
       term.textContent = label;
       data.textContent = value;
-      pair.append(term, data);
-      return pair;
+      field.append(term, data);
+      return field;
     }));
-    execution.hidden = !rows.length;
-  }
-
-  loadExecution.addEventListener('click', async () => {
-    if (zoneOnly || !list || loadExecution.disabled) return;
-    liveSignals = undefined;
-    const token = document.getElementById('manualOverrideToken')?.value.trim();
-    if (!token) {
-      executionMessage = 'API-token voor dYdX-uitvoering ontbreekt (Manual entry/TP).';
-      return showExecutionComparison();
-    }
-    loadExecution.disabled = true;
-    executionMessage = 'dYdX-uitvoering laden...';
-    showExecutionComparison();
-    try {
-      const response = await fetch(`/open-liquidity/v2/retest-executions?market=${market}`, {
-        cache: 'no-store', headers: { 'X-Webhook-Token': token }
-      });
-      if (response.status === 401) throw new Error('API-token niet geaccepteerd.');
-      if (!response.ok) throw new Error('dYdX-uitvoering tijdelijk niet beschikbaar.');
-      const data = await response.json();
-      if (data.market !== market || !Array.isArray(data.signals)) throw new Error('dYdX-uitvoering ontbreekt.');
-      liveSignals = data.signals;
-      executionMessage = '';
-    } catch (error) {
-      executionMessage = error.message;
-    } finally {
-      loadExecution.disabled = false;
-      showExecutionComparison();
-    }
-  });
-
-  function details(trade) {
-    tradeSummary(trade);
-    const steps = [
-      [trade.openedAt, 'E', `${entryStyle(trade).name}-entry · initiële SL op de dYdX-open van ${date.format(trade.signalAt)}`],
-      ...trade.yellows.map((row, index) => [row.at, 'Y' + (index + 1),
-        (row.result === 'TIGHTENED' ? `SL naar $${price.format(row.stop)}` : `SL blijft $${price.format(row.stop)}`) +
-        (row.fractal ? ` · pivot ${date.format(row.fractal.at)}, bevestigd ${date.format(row.fractal.confirmedAt)}` : '')]),
-      ...(trade.closedAt === undefined ? [] : [[trade.closedAt, 'X', trade.exitReason === 'GAP_STOP'
-        ? 'Uuropen voorbij de stop' : 'Stop geraakt binnen deze candle']])
-    ];
-    events.replaceChildren(...steps.map(([at, label, description]) => {
-      const row = document.createElement('li'), badge = document.createElement('b'), text = document.createElement('span');
-      row.dataset.at = String(at); badge.textContent = `${label} · ${date.format(at)}`; text.textContent = description;
-      if (label.startsWith('Y')) row.className = 'btc-replay-yellow-event';
-      row.append(badge, text);
-      return row;
-    }));
-  }
-
-  async function showTrade() {
-    const request = ++nonce;
-    pause();
-    snapshot = undefined;
-    showExecutionComparison();
-    host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = true;
-    status.textContent = 'dYdX-candles laden...';
-    try {
-      const data = await read(select.value);
-      if (request !== nonce) return;
-      snapshot = data;
-      const { trade } = data;
-      if (trade.entryMode) {
-        entryLegend.textContent = `Entry: ${entryStyle(trade).name}`;
-        entryLegend.style.color = trade.entryMode === 'atr-purple-plus' ? '#81a9fa' : entryStyle(trade).color;
+    const first = index - index % pageSize;
+    const end = Math.min(first + pageSize, visible.length);
+    el('Rows').replaceChildren(...visible.slice(first, end).map((item, i) => {
+      const tr = document.createElement('tr');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = date.format(item.closedAt);
+      button.setAttribute('aria-pressed', String(item === row));
+      button.addEventListener('click', () => selectPosition(first + i));
+      tr.insertCell().append(button);
+      for (const value of [item.direction, raw(item.sumOpen), raw(item.entryPrice), raw(item.exitPrice)]) {
+        tr.insertCell().textContent = value;
       }
-      tradeStatus(data);
-      details(trade);
-      showExecutionComparison();
-      summary.hidden = events.hidden = false;
-      if (!data.candles.length) return;
-      host.hidden = false;
-      await makeChart();
-      if (request !== nonce) return;
-      playback.hidden = legend.hidden = false;
-      cursor.max = String(data.candles.length);
-      cursor.value = cursor.max;
-      play.disabled = data.candles.length < 2;
-      render(true);
-    } catch (error) { if (request === nonce) status.textContent = error.message; }
+      const cell = tr.insertCell();
+      cell.textContent = pnl(item.realizedPnl);
+      cell.title = raw(item.realizedPnl);
+      cell.dataset.result = sign(item.realizedPnl);
+      return tr;
+    }));
+    el('Page').textContent = (first + 1) + '–' + end + ' / ' + visible.length;
+    prev.disabled = !first;
+    next.disabled = end === visible.length;
   }
 
-  function tradeStatus(data) {
-    const filtered = Boolean(year.value);
-    const partialFunding = filtered ? list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length
-      : data.costModel?.partialFundingTrades;
-    const coverage = coverageText(data);
-    const scenario = data.sizingScenario;
+  function sign(value) {
+    return Number(value) < 0 ? 'loss' : Number(value) > 0 ? 'gain' : 'flat';
+  }
+
+  function render(selected) {
+    const range = rows.length ? date.format(rows.at(-1).closedAt) + ' t/m ' + date.format(rows[0].closedAt) : '';
+    visible = rows.filter(r => !year.value || calendar.format(r.closedAt) === year.value);
+    const missing = visible.filter(x => x.realizedPnl === null).length;
     status.textContent = [
-      data.strategy === 'combo' ? `Combi: ${data.modes.join(',')}` : '',
-      data.strategy === 'zone' ? `Correctiestart: ATR Purple, anders Purple | Impuls/retry: ${data.modes.join(',')} | Zone-archief ${Number.isFinite(data.zone?.verifiedThrough) ? `tot ${date.format(data.zone.verifiedThrough)}` : 'zonder bevestigde eindtijd'}; nieuwere trades kunnen ontbreken. Simulatie, geen live uitslag.` : '',
-      `Binance Spot-signaal · dYdX-uurdata · $${price.format(riskBudget)} modelbudget`,
-      scenario ? `Risico + onderpand (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Huidige dYdX-marktspecificaties; geen historisch onderpand of orderboek` : 'Budgetmodel zonder live-sizinglimieten',
-      scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
-      data.costModel ? `${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'vóór kosten',
-      filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',
-      filtered && coverage ? `Volledig retestvenster: ${coverage}` : coverage,
-      !filtered && Number.isInteger(data.tradeCount) ? data.tradeCount ? `${data.tradeCount} gesimuleerde trades`
-        : `Geen gesimuleerde entries · ${data.candidateCount} ${strategyName()}-signalen` : '',
-      data.missingDydxHours > 0 ? `${filtered ? 'Volledig retestvenster: ' : ''}${data.missingDydxHours} dYdX-uren ontbreken` : '',
-      data.tradeInterruptions?.length > 0
-        ? `${filtered ? 'Volledig retestvenster: ' : ''}${data.tradeInterruptions.length} onderbroken door datagaten · zonder P&L` : '',
-      partialFunding > 0 ? `Funding onvolledig bij ${partialFunding} trades` : '',
-      data.strategy !== 'combo' && !filtered && Number.isFinite(data.skippedWhileOpen) && data.skippedWhileOpen > 0
-        ? `${data.skippedWhileOpen} signalen overgeslagen tijdens open trades` : '',
-      ...(data.pendingSignals ?? []).map(row => `Signaal ${date.format(row.time * 1000)}: wacht op dYdX-entryuur`)
-    ].filter(Boolean).join(' | ');
+      rows.length ? 'Sluitingen ' + range + ' (NL)' : 'Geen gesloten posities teruggegeven voor ' + market,
+      rows.length ? visible.length + ' posities' + (year.value ? ' in ' + year.value : '') : '',
+      missing ? missing + ' zonder gerapporteerde P&L' : '',
+      'Geen strategietoewijzing', 'Gecontroleerd ' + date.format(checkedAt) + ' (NL)'
+    ].filter(Boolean).join(' · ');
+    picker.hidden = summary.hidden = history.hidden = !visible.length;
+    if (!visible.length) return;
+    // Aggregate the original decimal strings, without rounding each row or adding funding.
+    const sum = missing ? null : decimalSum(visible.map(r => r.realizedPnl));
+    total.textContent = sum === null ? 'Totaal onvolledig' : 'Som ' + pnl(sum) + ' USDC';
+    total.dataset.result = sign(sum);
+    total.title = raw(sum);
+    trade.replaceChildren(...visible.map(r => new Option(
+      pnl(r.realizedPnl) + ' | ' + r.direction + ' | ' + date.format(r.closedAt), r.id)));
+    selectPosition(Math.max(0, visible.findIndex(x => x.id === selected)));
   }
 
-  function coverageText(data) {
-    if (!Number.isFinite(data.from) || !Number.isFinite(data.through)) return '';
-    const through = data.incompleteAt ?? data.through;
-    const range = `${date.format(data.from)} – ${date.format(through)}`;
-    if (data.incompleteAt !== undefined) return `${range} (gestopt bij ontbrekende dYdX-candle)`;
-    if (data.tracking?.issue === 'overlap-unverified') return `${range} (onvolledig: aansluiting niet geverifieerd)`;
-    if (data.tracking?.issue === 'dydx-incomplete') return `${range} (onvolledig: dYdX-uren ontbreken)`;
-    if (data.tracking?.issue === 'spot-unavailable') return `${range} (onvolledig: recente Spot niet beschikbaar)`;
-    if (data.historyCoverage === 'archive-only') return `${range} (archief, geen recente aanvulling)`;
-    if (data.historyCoverage === 'archive-plus-recent') return `${range} (archief + recent)`;
-    return range;
-  }
-
-  function applyRiskScenario() {
-    if (!list) return;
-    const raw = testRisk.value.trim();
-    const custom = Number(raw.replace(',', '.'));
-    const valid = /^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(raw) && custom >= 0.01 && custom <= 1_000_000;
-    const invalid = !list.sizingScenario && Boolean(raw) && !valid;
-    testRisk.setAttribute('aria-invalid', String(invalid));
-    if (invalid) testRisk.setAttribute('aria-describedby', riskError.id);
-    else testRisk.removeAttribute('aria-describedby');
-    riskError.hidden = !invalid;
-    riskBudget = valid && !list.sizingScenario ? custom : list.riskBudgetUsd;
-    // Notional-based fees and funding scale with the simulated position size.
-    riskFactor = riskBudget / list.riskBudgetUsd;
-
-    let total = 0, known = 0;
-    const phaseTotals = { correction: 0, impulse: 0 };
-    let included = 0;
-    list.visible.forEach((trade, index) => {
-      const state = trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
-      const { value } = pnl(trade);
-      if (trade.status === 'CLOSED') {
-        included++;
-        if (value !== undefined) {
-          total += value; known++;
-          if (Object.hasOwn(phaseTotals, trade.entryPhase)) phaseTotals[trade.entryPhase] += value;
-        }
+  function accept(data) {
+    if (data?.source !== 'dydx-indexer-closed' || data.market !== market || data.subaccountNumber !== 0 ||
+        !Number.isFinite(data.checkedAt) || !/^[0-9a-f]{64}$/.test(data.revision) ||
+        typeof data.upsert !== 'boolean' || (data.upsert && !revision) || !Array.isArray(data.positions)) {
+      throw new Error('Invalid snapshot');
+    }
+    const merged = new Map(data.upsert ? rows.map(x => [x.id, x]) : []);
+    for (const row of data.positions) {
+      if (row.market !== market || !row.id || !['LONG', 'SHORT'].includes(row.direction) ||
+          !Number.isFinite(row.openedAt) || !Number.isFinite(row.closedAt) || row.closedAt < row.openedAt ||
+          !['realizedPnl', 'netFunding', 'entryPrice', 'exitPrice', 'sumOpen'].every(k =>
+            row[k] === null || (typeof row[k] === 'string' && /^-?\d+(?:\.\d+)?$/.test(row[k])))) {
+        throw new Error('Invalid position');
       }
-      const displayedAt = year.value ? trade.closedAt : trade.openedAt;
-      const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
-      const phase = trade.entryPhase === 'correction' ? ' | Correctiestart' : trade.entryPhase === 'impulse' ? ' | Impuls' : '';
-      const stateLabel = trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
-      select.options[index].textContent = `${trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
-    });
-    const showTotal = known > 0 || included === 0;
-    const amount = showTotal ? pnlMoney.format(total) : '\u2014';
-    const basis = list.costModel ? 'na takerfees en beschikbare funding' : 'vóór kosten';
-    const partialFunding = year.value ? list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length
-      : list.costModel?.partialFundingTrades;
-    const description = `Geschatte gesloten P&L${year.value ? ' in ' + year.value : ''}, ${basis}.` +
-      (partialFunding ? ` Funding onvolledig bij ${partialFunding} trades.` : '') +
-      (known < included ? ` ${included - known} zonder P&L niet meegeteld.` : '');
-    if (list.strategy === 'zone') {
-      el('PhasePnl').textContent = `Correctiestart ${pnlMoney.format(phaseTotals.correction)} · Impuls ${pnlMoney.format(phaseTotals.impulse)}`;
-      el('PhasePnl').hidden = false;
-    } else el('PhasePnl').hidden = true;
-    totalPnl.value = amount;
-    totalPnl.dataset.result = !known || amount === pnlMoney.format(0) ? 'flat' : total > 0 ? 'gain' : 'loss';
-    totalPnl.title = description;
-    totalPnl.setAttribute('aria-label', `${description} ${amount}`);
-    if (snapshot) {
-      tradeSummary(snapshot.trade);
-      tradeStatus(snapshot);
-    } else if (!list.visible.length) tradeStatus(list);
+      merged.set(row.id, row);
+    }
+    const selected = trade.selectedIndex > 0 ? trade.value : undefined;
+    const filter = year.value;
+    rows = [...merged.values()].sort((a, b) => b.closedAt - a.closedAt || a.id.localeCompare(b.id));
+    revision = data.revision;
+    checkedAt = data.checkedAt;
+    const years = [...new Set(rows.map(r => calendar.format(r.closedAt)))];
+    year.replaceChildren(new Option('Alle jaren', ''), ...years.map(y => new Option(y, y)));
+    year.hidden = !rows.length;
+    year.value = years.includes(filter) ? filter : '';
+    render(selected);
   }
 
-  function populateYears() {
-    const previous = year.value;
-    const available = new Set(list.trades.map(trade => trade.resultYear).filter(Boolean));
-    const through = list.incompleteAt ?? list.through;
-    if (Number.isFinite(list.from) && Number.isFinite(through) && through > list.from) {
-      for (let y = Number(exitYear.format(list.from)); y <= Number(exitYear.format(through - 1)); y++) available.add(String(y));
-    }
-    year.replaceChildren(new Option('Alle jaren', ''),
-      ...[...available].sort((a, b) => Number(b) - Number(a)).map(y => new Option(y, y)));
-    if (available.has(previous)) year.value = previous;
-    year.hidden = !available.size;
+  function token() {
+    return (input.hidden ? manual?.value : input.value)?.trim();
   }
-
-  async function applyYearFilter() {
-    if (!list) return;
-    const previous = select.value;
-    list.visible = year.value ? list.trades.filter(trade => trade.resultYear === year.value) : list.trades;
-    select.replaceChildren(...list.visible.map(trade => new Option('', trade.id)));
-    if (list.visible.some(trade => trade.id === previous)) select.value = previous;
-    select.hidden = !list.visible.length;
-    picker.hidden = !usesModes(list.strategy) && !year.value && !list.visible.length;
-    if (!list.visible.length) {
-      ++nonce;
-      pause();
-      snapshot = undefined;
-      showExecutionComparison();
-      host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = true;
-      applyRiskScenario();
-      return;
-    }
-    applyRiskScenario();
-    if (snapshot?.trade.id !== select.value) await showTrade();
-  }
-
-  async function showList() {
-    if (sizing.value && !scenarioInputs()) {
-      riskControls.hidden = false;
-      status.textContent = 'Ongeldig modelkapitaal of risicobudget. Budget: $0,01 tot $10.000 en niet hoger dan het modelkapitaal.';
-      return;
-    }
-    testRisk.removeAttribute('aria-invalid');
-    const inputs = sizing.value ? scenarioInputs() : undefined;
-    window.dispatchEvent?.(new CustomEvent('spot-retest:sizing', { detail: { market, inputs: inputs && {
-      sizingBudget: String(inputs.budget), sizingEquity: String(inputs.equity), sizingPolicy: inputs.sizingPolicy } } }));
-    const request = ++nonce;
-    const listId = ++listRequest;
-    pause();
-    snapshot = list = undefined;
-    showExecutionComparison();
-    host.hidden = playback.hidden = legend.hidden = summary.hidden = events.hidden = picker.hidden = riskControls.hidden = year.hidden = true;
-    status.textContent = `${strategyName()}-signalen en dYdX-candles laden...`;
+  async function refresh() {
+    if (request || document.hidden) return;
+    const key = token();
+    if (!key) return clear('API-token vereist voor de privégeschiedenis.');
+    const controller = new AbortController();
+    request = controller;
     load.disabled = true;
+    if (!revision) status.textContent = 'Gesloten dYdX-posities laden…';
+    const timeout = setTimeout(() => controller.abort(), 30000);
     try {
-      const data = await read();
-      if (request !== nonce) return;
-      if (!Number.isFinite(data.riskBudgetUsd) || data.riskBudgetUsd <= 0) throw new Error('Standaardrisico van de retest ontbreekt.');
-      list = { ...data, trades: data.trades.slice().reverse().map(trade => ({ ...trade,
-        resultYear: trade.status === 'CLOSED' && Number.isFinite(trade.closedAt) ? exitYear.format(trade.closedAt) : undefined })) };
-      showExecutionComparison();
-      baseRisk.value = '$' + price.format(list.riskBudgetUsd);
-      testRisk.placeholder = price.format(list.riskBudgetUsd);
-      if (list.sizingScenario) sizingEquity.placeholder = price.format(list.sizingScenario.equity);
-      riskControls.hidden = false;
-      populateYears();
-      await applyYearFilter();
-    } catch (error) { if (request === nonce) status.textContent = error.message; }
-    finally { if (listId === listRequest) load.disabled = false; }
+      const headers = { 'X-Webhook-Token': key };
+      if (revision) headers['X-Retest-Revision'] = revision;
+      const response = await fetch('/open-liquidity/v2/retest-executions?market=' + market, {
+        headers, cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: controller.signal
+      });
+      if (request !== controller || key !== token()) return;
+      if ([401, 403].includes(response.status)) {
+        input.hidden = false;
+        input.value = '';
+        return clear('Geen toegang tot dYdX-accountgegevens.');
+      }
+      if (!response.ok) throw new Error('Unavailable');
+      const data = await response.json();
+      if (request !== controller || key !== token()) return;
+      accept(data);
+      load.textContent = 'Vernieuwen';
+    } catch {
+      if (request === controller) clear('dYdX-historie niet beschikbaar of onvolledig. Geen resultaat getoond.');
+    } finally {
+      clearTimeout(timeout);
+      if (request === controller) {
+        request = undefined;
+        load.disabled = false;
+      }
+      if (!request && key === token() && !document.hidden) {
+        clearInterval(interval);
+        interval = setInterval(refresh, 60000);
+      }
+    }
   }
 
-  load.addEventListener('click', showList);
-  combo.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && usesModes(strategy)) {
-      event.preventDefault();
-      showList();
-    }
+  function reset() {
+    clear('API-token vereist voor de privégeschiedenis.');
+    input.hidden = !!manual?.value.trim();
+  }
+  manual?.addEventListener('input', () => { input.value = ''; reset(); });
+  input.addEventListener('input', () => clear('API-token vereist voor de privégeschiedenis.'));
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') refresh(); });
+  load.addEventListener('click', refresh);
+  year.addEventListener('change', () => render());
+  trade.addEventListener('change', () => selectPosition(trade.selectedIndex));
+  prev.addEventListener('click', () => selectPosition((Math.floor(trade.selectedIndex / pageSize) - 1) * pageSize));
+  next.addEventListener('click', () => selectPosition((Math.floor(trade.selectedIndex / pageSize) + 1) * pageSize));
+  window.addEventListener('pagehide', () => { input.value = ''; reset(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && token()) refresh();
   });
-  strategySwitch.addEventListener('change', event => {
-    if (!Object.hasOwn(strategies, event.target.value) || strategy === event.target.value) return;
-    if (usesModes(strategy)) selections[strategy] = combo.value;
-    strategy = event.target.value;
-    showStrategy();
-    showList();
-  });
-  year.addEventListener('change', applyYearFilter);
-  select.addEventListener('change', showTrade);
-  sizing.addEventListener('change', sizingSelectionChanged);
-  sizingBasis.addEventListener('change', sizingSelectionChanged);
-  sizingEquity.addEventListener('change', showList);
-  sizingPct.addEventListener('change', showList);
-  testRisk.addEventListener('input', () => { if (!sizing.value) applyRiskScenario(); });
-  testRisk.addEventListener('change', () => { if (sizing.value) showList(); });
-  cursor.addEventListener('input', () => { pause(); render(true); });
-  play.addEventListener('click', () => {
-    if (timer) return pause();
-    if (Number(cursor.value) >= Number(cursor.max)) cursor.value = '1';
-    play.textContent = '\u23F8';
-    play.title = 'Pauzeren';
-    play.setAttribute('aria-label', play.title);
-    render(true);
-    timer = setInterval(() => {
-      cursor.value = String(Number(cursor.value) + 1);
-      render(true);
-      if (Number(cursor.value) >= Number(cursor.max)) pause();
-    }, 420);
-  });
-  window.addEventListener('pagehide', pause);
+  reset();
+  if (token()) refresh();
+}
+
+function decimalSum(values) {
+  const scale = Math.max(...values.map(x => x.split('.')[1]?.length ?? 0));
+  const sum = values.reduce((n, value) => {
+    const [whole, fraction = ''] = value.split('.');
+    return n + BigInt(whole + fraction.padEnd(scale, '0'));
+  }, 0n);
+  if (!scale) return String(sum);
+  const digits = String(sum < 0n ? -sum : sum).padStart(scale + 1, '0');
+  return (sum < 0n ? '-' : '') + digits.slice(0, -scale) + '.' + digits.slice(-scale);
 }

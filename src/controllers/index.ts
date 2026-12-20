@@ -7,6 +7,7 @@ import zlib from 'zlib';
 import express, { Router } from 'express';
 import { validateAlert } from '../services';
 import { DexRegistry } from '../services/dexRegistry';
+import type { DydxV4Client } from '../services/dydx_v4/dydxV4Client';
 import {
   decentralizedDomCollectorForMarket,
   decentralizedDomCollectorsByMarket
@@ -1231,17 +1232,12 @@ router.get('/open-liquidity/v2/retest-executions', async (req, res) => {
   const market = String(req.query.market ?? '').toUpperCase() as PurpleLineMarket;
   if (!purpleLineSetupForMarket(market)) return res.status(400).send({ error: 'Unknown Spot market.' });
   try {
-    const monitor = openLiquidityV2MonitorForMarket(market);
-    const client = dexRegistry.getDex('dydxv4') as any;
-    const signals = monitor?.retestExecutionSignals() ?? [];
-    const positions = await client?.getRetestExecutionPositions(market);
-    if (!Array.isArray(positions)) throw new Error('Missing execution history.');
-    const linked = signals.map(signal => {
-      const matches = positions.filter(position => position.direction === signal.direction &&
-        position.openedAt >= signal.closedAt && position.openedAt <= signal.closedAt + 300_000);
-      return { ...signal, position: matches.length === 1 ? matches[0] : undefined };
-    });
-    return res.send({ market, signals: linked });
+    const client = dexRegistry.getDex('dydxv4') as DydxV4Client;
+    const since = req.header('X-Retest-Revision');
+    if (since && !/^[0-9a-f]{64}$/.test(since)) return res.status(400).send({ error: 'Invalid revision.' });
+    const result = await client.getRetestExecutionPositions(market, since);
+    if (result?.market !== market || !Array.isArray(result.positions)) throw new Error('Missing execution history.');
+    return res.send(result);
   } catch {
     return res.status(503).send({ error: 'dYdX execution temporarily unavailable.' });
   }

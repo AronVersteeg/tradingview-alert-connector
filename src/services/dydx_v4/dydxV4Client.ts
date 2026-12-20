@@ -25,7 +25,8 @@ import { AbstractDexClient } from '../abstractDexClient';
 import { createReadResilientIndexerClient } from './indexerReadRecovery';
 import { constrainEntryPrice, DEFAULT_ENTRY_RISK_UTILIZATION, entryRiskLimit, findRiskCompatibleEntry, EntryRiskLimit } from './entryRiskGuard';
 import { estimateEquityTierLimit } from './equityTier';
-import { BtcReplayStopJournal, BtcTradeReplay, retestExecutionPositions } from './btcTradeReplay';
+import { BtcReplayStopJournal, BtcTradeReplay } from './btcTradeReplay';
+import { ClosedAccountHistory } from './closedAccountHistory';
 import { dydxPositionIdentity, matchDydxClosedPosition, type DydxPositionIdentity } from '../atrPurplePlusLive';
 
 type ProgressResult =
@@ -655,12 +656,19 @@ export class DydxV4Client extends AbstractDexClient {
     return replay.reader.snapshot(id, window);
   }
 
-  async getRetestExecutionPositions(market: string) {
+  private closedHistory?: { address: string; reader: ClosedAccountHistory };
+
+  async getRetestExecutionPositions(market: string, since?: string) {
     const address = this.wallet?.address;
     if (!this.initialized || !address) throw new Error('dYdX execution history unavailable.');
-    const response = await this.indexer.account.getSubaccountPerpetualPositions(address, 0, undefined, 100);
-    if (!Array.isArray(response.positions)) throw new Error('Missing dYdX position history.');
-    return retestExecutionPositions(response.positions, market);
+    if (this.closedHistory?.address !== address) {
+      this.closedHistory = { address, reader: new ClosedAccountHistory(async (limit, before) => {
+        const page = await this.indexer.account.getSubaccountPerpetualPositions(
+          address, 0, PositionStatus.CLOSED, limit, undefined, before);
+        return page.positions;
+      }) };
+    }
+    return this.closedHistory.reader.forMarket(market, since);
   }
 
   private observeBtcReplayStop(market: string, side: OrderSide, order: any): void {
