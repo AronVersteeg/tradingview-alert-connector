@@ -351,22 +351,38 @@ function init(market) {
     execution.hidden = true;
     execution.replaceChildren();
     comparisonStatus.textContent = '';
+    comparisonStatus.hidden = true;
     if (comparison.hidden) return;
     const modes = list.strategy === 'zone' ? [...list.modes, 'atr-purple', 'purple'] : list.modes ?? [list.strategy];
     const rows = [];
+    const selected = list.trades.find(t => t.id === select.value);
+    let selectedReason = '';
+    const evidenceReasons = {
+      'missing-identity': 'Positiebewijs ontbreekt',
+      'missing-position': 'Geen bevestigde sluiting bij dYdX',
+      ambiguous: 'Geen unieke koppeling',
+      unverified: 'Uitvoering niet eenduidig bevestigd'
+    };
     const explanations = { 'dydx-hour-missing': 'dYdX-entryuur ontbreekt', 'position-already-open': 'al een positie open',
       'fractal-history-incomplete': 'onvoldoende dYdX-fractalhistorie', 'fractal-stop-invalid': 'geen geldige sizingfractal',
       'below-order-minimum': 'onder de dYdX-minimumgrootte', 'initial-stop-invalid': 'initiële stop niet geldig in de simulatie' };
     if (useActual()) for (const signal of liveSignals ?? []) {
       if (!modes.includes(setupMode(signal)) || !Number.isFinite(signal.signalAt)) continue;
       const { row, reason } = executionLink(list, liveSignals, signal, snapshot?.trade);
-      if (row || reason === 'unverified') continue;
+      if (row) continue;
+      if (selected && signal.closedAt === selected.openedAt && selected.direction === signal.direction &&
+          setupMode(signal) === (selected.entryMode ?? list.strategy)) {
+        selectedReason = reason === 'unverified' ? evidenceReasons[signal.verification] ?? evidenceReasons.unverified : reason;
+      }
+      if (reason === 'unverified') continue;
       const skip = list.skippedSignals?.find(item => item.signalAt === signal.signalAt && item.direction === signal.direction);
       const why = reason === 'missing' ? explanations[skip?.reason] ?? 'geen modelentry in deze modus' : reason;
       rows.push([strategies[setupMode(signal)].name + ' · ' + date.format(signal.signalAt), 'Niet meegeteld: ' + why]);
     }
+    const unlinked = selected && !actual.has(selected.id) && liveSignals;
     const message = !useActual() ? 'Eigen risicoscenario · uitsluitend simulatie.' :
-      executionMessage || (liveSignals && !actual.size ? 'Geen bewezen dYdX-koppeling in deze retest.' : '');
+      executionMessage || (unlinked ? 'Geen bewezen dYdX-koppeling voor deze trade · ' +
+        (list.conflicts.has(selected.id) ? 'Afwijkende modelgegevens' : selectedReason || 'Geen passend instapbewijs') + '.' : '');
     comparisonStatus.textContent = message;
     comparisonStatus.hidden = !message;
     execution.replaceChildren(...rows.map(([label, value]) => {
@@ -403,7 +419,7 @@ function init(market) {
     const token = privateToken?.value.trim();
     if (!token) {
       clearExecutions();
-      executionMessage = 'API-token voor dYdX-uitvoering ontbreekt (Manual entry/TP).';
+      executionMessage = 'Alleen model · API-token voor dYdX-controle ontbreekt (Manual entry/TP).';
       return showExecutionComparison();
     }
     const request = ++executionRequest;
@@ -426,7 +442,7 @@ function init(market) {
     } catch (error) {
       if (request !== executionRequest) return;
       liveSignals = undefined;
-      executionMessage = error.message === 'Unauthorized' ? 'API-token niet geaccepteerd.' : 'dYdX tijdelijk niet beschikbaar · uitsluitend simulatie.';
+      executionMessage = error.message === 'Unauthorized' ? 'Alleen model · API-token niet geaccepteerd.' : 'dYdX tijdelijk niet beschikbaar · uitsluitend simulatie.';
     } finally {
       if (request === executionRequest) {
         loadExecution.disabled = false;
@@ -577,12 +593,11 @@ function init(market) {
       const displayedAt = year.value ? exitTime(trade) : trade.openedAt;
       const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
       const phase = trade.entryPhase === 'correction' ? ' | Correctiestart' : trade.entryPhase === 'impulse' ? ' | Impuls' : '';
-      const stateLabel = !live && actual.size ? ` | Model · ${state}` :
-        trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
+      const stateLabel = live ? ' | Actual' : ` | Model · ${state}`;
       const option = select.options[index];
       const amountLabel = !live && trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value);
       option.textContent = `${live ? '\u2713 ' : ''}${amountLabel}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
-      option.title = live ? 'Geverifieerde koppeling: gerealiseerde P&L volgens dYdX' : '';
+      option.title = live ? 'Geverifieerde koppeling: gerealiseerde P&L volgens dYdX' : 'Simulatie, geen geverifieerde dYdX-P&L';
     });
     const showTotal = known > 0 || included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';

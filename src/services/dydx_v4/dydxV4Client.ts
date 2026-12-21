@@ -26,7 +26,7 @@ import { createReadResilientIndexerClient } from './indexerReadRecovery';
 import { constrainEntryPrice, DEFAULT_ENTRY_RISK_UTILIZATION, entryRiskLimit, findRiskCompatibleEntry, EntryRiskLimit } from './entryRiskGuard';
 import { estimateEquityTierLimit } from './equityTier';
 import { BtcReplayStopJournal, BtcTradeReplay } from './btcTradeReplay';
-import { readRetestExecutions, type retestSignals } from '../retestExecutionEvidence';
+import { readRetestExecutions, type retestSignals, withHistoricalReceipts } from '../retestExecutionEvidence';
 import { dydxPositionIdentity, matchDydxClosedPosition, type DydxPositionIdentity } from '../atrPurplePlusLive';
 
 type ProgressResult =
@@ -659,7 +659,8 @@ export class DydxV4Client extends AbstractDexClient {
   async getRetestExecutionPositions(market: string, signals: ReturnType<typeof retestSignals>) {
     const address = this.wallet?.address;
     if (!this.initialized || !address) throw new Error('dYdX execution history unavailable.');
-    return readRetestExecutions(market, signals, async (limit, before) => {
+    const evidence = await withHistoricalReceipts(market, address, signals);
+    return readRetestExecutions(market, evidence, async (limit, before) => {
       const response = await this.indexer.account.getSubaccountPerpetualPositions(
         address, 0, PositionStatus.CLOSED, limit, undefined, before);
       return response.positions;

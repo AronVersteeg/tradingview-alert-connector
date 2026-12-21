@@ -1,5 +1,6 @@
 // Run after tsc. Optional argument: absolute path to the Playwright module.
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -67,6 +68,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
     assert.equal(reads, 0);
     browser = await chromium.launch({ channel: 'msedge', headless: true });
     for (const width of [1440, 390]) {
+      // Mobile covers a legacy placement predating the journal, with proof only on private disk.
+      if (width === 390) {
+        fs.writeFileSync('fixture.json', JSON.stringify({ gapDailyEntry: {} }));
+        fs.mkdirSync('data', { recursive: true });
+        fs.writeFileSync('data/retest-entry-proof.json', JSON.stringify({ version: 1,
+          account: createHash('sha256').update('retest|0|synthetic-account').digest('hex'),
+          receipts: entry.receipts }), { flag: 'wx' });
+      }
       closed = false;
       let zoneGap = false;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -115,6 +124,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const box = page.locator('#btcReplayExecution');
       await choose('atr-purple');
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'ontbreekt' }).waitFor();
+      assert.match(await page.locator('#btcReplayTrade option:checked').textContent(), /6,32.*Model/);
       const total = await page.locator('#btcReplayTotalPnl').textContent();
       const enter = value => page.locator('#manualOverrideToken').evaluate((el, token) => {
         el.value = token;
@@ -138,6 +148,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.match(await picker.locator('option:checked').textContent(), /^\u2713 .*3,81.*Actual/);
       };
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Geen bewezen' }).waitFor();
+      assert.match(await page.locator('#btcReplayComparisonStatus').textContent(), /Geen bevestigde sluiting/);
       assert.match(total, /6,32/);
       assert.equal(await amount.textContent(), total);
       closed = true;
@@ -190,6 +201,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       outage = true;
       await refresh();
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'tijdelijk niet beschikbaar' }).waitFor();
+      assert.match(await picker.locator('option:checked').textContent(), /6,32.*Model/);
       assert.doesNotMatch(await picker.textContent(), /\u2713/);
       assert.equal(await amount.textContent(), total);
       assert.doesNotMatch(await summary.textContent(), /3,808871/);
@@ -202,11 +214,11 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.doesNotMatch(await page.locator('#btcTradeReplay').textContent(), /3,808871|0,007 BTC/);
       assert.deepEqual(errors, []);
       await page.close();
+      assert.equal(fs.readFileSync('fixture.json', 'utf8'), width === 390 ? '{"gapDailyEntry":{}}' : state);
       console.log(width, 'authorized refresh, unique replacement, private reset, Combi, Zone, year, model-only risk, Zone gap, outage passed');
     }
     assert.ok(reads >= 16);
     assert.equal(forbidden, 0);
-    assert.equal(fs.readFileSync('fixture.json', 'utf8'), state);
   } catch (error) { console.error(error); process.exitCode = 1; }
   finally { await browser?.close(); server.closeAllConnections(); server.close(); }
 });

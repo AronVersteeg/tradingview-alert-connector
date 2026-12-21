@@ -159,7 +159,8 @@ async function exerciseDashboard(sourceKey, market) {
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
     assert.doesNotMatch(summary(), /11,485039/);
     assert.doesNotMatch(selected().textContent, /\u2713/);
-    assert.equal(selected().title, '');
+    assert.match(selected().title, /Simulatie/);
+    assert.match(selected().textContent, /Model/);
     assert.match(total(), /49,13/);
     assert.ok(cells.some(value => value.includes('al een positie open')));
     nodes.get('manualOverrideToken').value = 'fixture-token';

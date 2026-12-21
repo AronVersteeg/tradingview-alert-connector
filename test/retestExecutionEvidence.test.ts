@@ -1,4 +1,6 @@
-import { readRetestExecutions, reconcileRetestExecutions, rememberRetestEntry, retestSignals,
+import { createHash } from 'crypto';
+import { promises as fs } from 'fs';
+import { readRetestExecutions, reconcileRetestExecutions, rememberRetestEntry, retestSignals, withHistoricalReceipts,
   type RetestReceipt } from '../src/services/retestExecutionEvidence';
 
 const market = 'BTC-USD', time = Date.parse('2026-12-03T05:00:00Z') / 1000, closedAt = time + 3600;
@@ -17,6 +19,38 @@ const report = (rows: any[], evidence = signals) => reconcileRetestExecutions(ma
 
 const checkpoint = { ...intent, phase: 'BROADCASTING', broadcastStartedAt: new Date(closedAt * 1000).toISOString() };
 const opened = { ...identity, market, side: 'SHORT', size: -0.007 };
+
+test('one registration with pending protection then stop sync is not two placements', () => {
+  const placed = { ...decision, executionPhase: 'BROADCASTING', at: identity.createdAt };
+  const evidence = (at: string) => retestSignals(market, { ...entry, decisionHistory: [
+    { decision: { ...placed, protectionOutcome: 'PENDING_VERIFICATION' } },
+    { decision: { ...placed, at, protectionOutcome: 'SYNCED' } }
+  ] });
+  expect(report([position], evidence(placed.at)).signals[0].verification).toBe('verified');
+  expect(report([position], evidence(new Date(Date.parse(placed.at) + 1).toISOString())).signals[0].verification).toBe('ambiguous');
+});
+
+test('private legacy receipts require this account, do not overwrite conflicts or provide P&L', async () => {
+  const receipt = { market, setup: signal.setup, signalAt: time * 1000, closedAt: closedAt * 1000,
+    direction: 'short', identity, realizedPnl: 999 };
+  const account = createHash('sha256').update('retest|0|fixture').digest('hex');
+  const read = jest.spyOn(fs, 'readFile').mockResolvedValue(JSON.stringify({version: 1, account, receipts: [receipt]}));
+  try {
+    await expect(withHistoricalReceipts(market, 'other', [])).rejects.toThrow('Invalid');
+    expect(await withHistoricalReceipts('ETH-USD', 'fixture', [])).toEqual([]);
+    const restored = await withHistoricalReceipts(market, 'fixture', []);
+    expect(report([], restored).signals[0].verification).toBe('missing-position');
+    expect(report([position], restored).signals[0]).toMatchObject({ verification: 'verified',
+      position: { execution: { reportedPnl: 3.808871 } } });
+    expect(await withHistoricalReceipts(market, 'fixture', signals)).toEqual(signals);
+    const other = [{ ...signals[0], identity: { ...identity, createdAtHeight: '9876' } }];
+    const conflict = await withHistoricalReceipts(market, 'fixture', other);
+    expect(report([position], conflict).signals[0].verification).toBe('ambiguous');
+    expect(other[0].ambiguous).toBeUndefined();
+    read.mockResolvedValueOnce(JSON.stringify({version: 1, account, receipts: [receipt, receipt]}));
+    await expect(withHistoricalReceipts(market, 'fixture', [])).rejects.toThrow('Invalid');
+  } finally { read.mockRestore(); }
+});
 
 test.each(['green-line', 'purple-green-trail', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line'])
 ('confirmed %s keeps one private identity after decisions and intent rotate', setup => {

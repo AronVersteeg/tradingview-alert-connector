@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+import { promises as fs } from 'fs';
 import { dydxPositionIdentity, type AtrPurpleParent, type DydxPositionIdentity } from './atrPurplePlusLive';
 import { retestExecutionPositions } from './dydx_v4/btcTradeReplay';
 
@@ -47,8 +49,20 @@ export function retestSignals(market: string, entry?: {
     signals.push({ signalAt, closedAt, direction, setup, ...(sameHour.length && { ambiguous: true }) });
   }
   const placed = new Set<Signal>();
+  let pending: any;
   for (const { decision } of entry?.decisionHistory ?? []) {
+    // The monitor persists one PLACED decision before and after protective-stop verification.
+    // Only collapse that transition, never two placements at different registration times.
+    const previous = pending;
+    pending = undefined;
     if (decision?.executionOutcome !== 'CONFIRMED' || !['PLACED', 'RECOVERED_AFTER_PARTIAL_EXECUTION'].includes(decision.outcome)) continue;
+    if (decision.outcome === 'PLACED' && decision.executionPhase === 'BROADCASTING' &&
+        Number.isFinite(Date.parse(decision.at))) {
+      if (decision.protectionOutcome === 'PENDING_VERIFICATION') pending = decision;
+      else if (previous && decision.protectionOutcome &&
+          ['at', 'direction', 'setup', 'candleStartedAt', 'candleClosedAt', 'reason']
+            .every(k => previous[k] === decision[k])) continue;
+    }
     const index = signals.length;
     add(Date.parse(decision.candleStartedAt), Date.parse(decision.candleClosedAt), decision.direction, decision.setup);
     if (decision.outcome === 'PLACED' && signals[index]) placed.add(signals[index]);
@@ -88,6 +102,40 @@ export function retestSignals(market: string, entry?: {
     }
   }
   return signals.sort((a, b) => b.closedAt - a.closedAt);
+}
+
+// Optional operator-provided evidence for placements predating the receipt journal.
+// Never load a price or a P&L from disk: the authenticated reader still requires
+// the corresponding fully closed position in the current account's Indexer data.
+export async function withHistoricalReceipts(market: string, address: string, current: Signal[]) {
+  const file = 'data/retest-entry-proof.json';
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return current;
+    throw error;
+  }
+  const archive = JSON.parse(raw);
+  const account = createHash('sha256').update('retest|0|' + address).digest('hex');
+  if (archive?.version !== 1 || archive.account !== account || !Array.isArray(archive.receipts) ||
+      archive.receipts.length > 512) throw new Error('Invalid Retest evidence archive');
+  const receipts = archive.receipts.filter((r: RetestReceipt) => r?.market === market);
+  const history = retestSignals(market, { receipts });
+  if (history.length !== receipts.length || history.some(s => !s.identity || s.ambiguous))
+    throw new Error('Invalid historical Retest receipt');
+  const result = current.map(s => ({ ...s }));
+  for (const proof of history) {
+    const same = result.filter(s => s.closedAt === proof.closedAt);
+    if (!same.length) { result.push(proof); continue; }
+    const [row] = same;
+    if (same.length !== 1 || row.direction !== proof.direction || row.setup !== proof.setup ||
+        row.signalAt !== proof.signalAt || row.identity && (row.identity.createdAt !== proof.identity.createdAt ||
+          row.identity.createdAtHeight !== proof.identity.createdAtHeight)) {
+      for (const conflict of same) conflict.ambiguous = true;
+    } else if (!row.ambiguous) row.identity = proof.identity;
+  }
+  return result.sort((a, b) => b.closedAt - a.closedAt);
 }
 
 export function reconcileRetestExecutions(market: string, signals: Signal[], rows: any[]) {

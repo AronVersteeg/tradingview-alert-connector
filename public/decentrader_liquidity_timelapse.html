@@ -1648,7 +1648,7 @@
           <option value="">Alle jaren</option>
         </select>
         <div id="btcReplayTradePicker" class="btc-replay-picker" hidden>
-          <select id="btcReplayTrade" aria-label="Gesimuleerde trade"></select>
+          <select id="btcReplayTrade" aria-label="Retest-trade en resultaatbron"></select>
           <output id="btcReplayTotalPnl" class="btc-replay-total-pnl"></output>
           <output id="btcReplayPhasePnl" hidden></output>
         </div>
@@ -1664,6 +1664,7 @@
           <span id="btcReplayRiskError" class="btc-replay-risk-error" role="status" hidden>Ongeldig bedrag. Modelbudget toegepast.</span>
         </div>
       </div>
+      <p id="btcReplayComparisonStatus" role="status" hidden></p>
       <p id="btcReplayStatus" role="status"></p>
       <div id="btcReplayCanvas" class="btc-replay-canvas" hidden></div>
       <div id="btcReplayPlayback" class="btc-replay-controls" hidden>
@@ -1684,7 +1685,6 @@
           <h3 id="btcReplayComparisonTitle">dYdX-uitvoering</h3>
           <button type="button" id="btcReplayLoadExecution">Uitvoering vernieuwen</button>
         </div>
-        <p id="btcReplayComparisonStatus" role="status" hidden></p>
         <dl id="btcReplayExecution" class="btc-replay-summary" hidden></dl>
       </section>
       <ol id="btcReplayEvents" class="btc-replay-events" aria-label="Tradeverloop" hidden></ol>
@@ -1879,7 +1879,7 @@
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
   <script defer src="/assets/btc-spot-chart/chart.js?v=zone-history-1"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=actual-2"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=actual-3"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');
