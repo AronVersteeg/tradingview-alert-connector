@@ -31,6 +31,41 @@ function verify(row: Row, identity: ObservationIdentity, topic: Topic, previous?
       digest(facts) !== fingerprint) throw new Error('Liquidity observation archive integrity failure.');
 }
 
+// Only the serialized writer may isolate an interrupted final append. Keep the
+// original inode, including the fragment, outside the *.jsonl reader namespace.
+async function isolateTail(file: string, stat: fs.Stats, offset: number) {
+  const check = () => {
+    const current = fs.lstatSync(file);
+    if (!current.isFile() || current.ino !== stat.ino || current.dev !== stat.dev ||
+        current.size !== stat.size || current.mtimeMs !== stat.mtimeMs) throw new Error('Observation journal changed during recovery.');
+  };
+  check();
+  const backup = file + '.interrupted-' + stat.ino + '-' + stat.size;
+  const staging = file + '.' + crypto.randomUUID() + '.tmp';
+  await fs.promises.copyFile(file, staging, fs.constants.COPYFILE_EXCL);
+  try {
+    const handle = await fs.promises.open(staging, 'r+');
+    try { await handle.truncate(offset); await handle.sync(); } finally { await handle.close(); }
+    check();
+    try { await fs.promises.link(file, backup); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const saved = await fs.promises.lstat(backup);
+      if (!saved.isFile() || saved.ino !== stat.ino || saved.dev !== stat.dev) throw error;
+    }
+    const syncDir = () => {
+      if (process.platform !== 'win32') {
+        const fd = fs.openSync(path.dirname(file), 'r');
+        try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      }
+    };
+    syncDir();
+    check();
+    fs.renameSync(staging, file);
+    syncDir();
+  } finally { await fs.promises.rm(staging, { force: true }); }
+}
+
 // Separate from bounded dashboard/trading state. Monthly journals retain original
 // evidence and explicit revisions. Failures stay queued and retry without network.
 export class LiquidityObservationArchive {
@@ -43,7 +78,9 @@ export class LiquidityObservationArchive {
   private lastAudit: any;
   private lastAuditError?: string;
   private auditIndex = 0;
-  private details = { rowsWritten: 0, revisionsWritten: 0, lastSuccessAt: undefined as string | undefined, lastError: undefined as string | undefined };
+  private details = { rowsWritten: 0, revisionsWritten: 0, isolatedTails: 0,
+    lastIsolatedTail: undefined as { topic: Topic; month: string; bytes: number } | undefined,
+    lastSuccessAt: undefined as string | undefined, lastError: undefined as string | undefined };
   constructor(readonly directory: string, readonly identity: ObservationIdentity) {
     if (!/^[a-zA-Z0-9._-]+$/.test(identity.modelVersion)) throw new Error('Invalid observation model identifier.');
   }
@@ -180,11 +217,32 @@ export class LiquidityObservationArchive {
         const signatures = new Map<string, string>();
         needsNewline = Boolean(stat && jsonlNeedsNewline(file));
         let count = 0;
-        for (const line of stat ? jsonlLines(file) : []) {
-          const stored: Row = JSON.parse(line);
+        let tailOffset: number | undefined, interrupted = false;
+        for (const line of stat ? jsonlLines(file, offset => { tailOffset = offset; }) : []) {
+          let stored: Row;
+          try { stored = JSON.parse(line); }
+          catch (error) {
+            const header = JSON.stringify({ ...this.identity, version: 1, topic }).slice(0, -1) + ',';
+            const message = error instanceof SyntaxError ? error.message : '';
+            if (!needsNewline || tailOffset === undefined || this.identity.source !== 'binance-spot' ||
+                line.length < 16 || !(line.startsWith(header) || header.startsWith(line)) ||
+                !(/Unexpected end of JSON input/.test(message) ||
+                  /^(Unterminated string|Expected )/.test(message) && /position (\d+)/.exec(message)?.[1] === String(line.length))) throw error;
+            interrupted = true;
+            break;
+          }
           verify(stored, this.identity, topic, signatures.get(stored.id));
           signatures.set(stored.id, stored.fingerprint);
           if (++count % 128 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+        }
+        if (interrupted && stat && tailOffset !== undefined) {
+          await isolateTail(file, stat, tailOffset);
+          this.details.isolatedTails++;
+          this.details.lastIsolatedTail = { topic, month: batch[0].candleStartedAt.slice(0, 7), bytes: stat.size - tailOffset };
+          console.warn('Interrupted observation isolated; original retained, missing content not inferred.',
+            { market: this.identity.market, ...this.details.lastIsolatedTail });
+          needsNewline = false;
+          this.indices.delete(file);
         }
         cached = { signatures, size: stat?.size || 0, mtimeMs: stat?.mtimeMs || 0 };
       }

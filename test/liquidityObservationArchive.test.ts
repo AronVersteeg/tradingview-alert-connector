@@ -26,6 +26,62 @@ describe('Durable, independent liquidity evidence archive', () => {
     jest.restoreAllMocks(); fs.rmSync(directory, { recursive: true, force: true });
   });
 
+  test.each([30, 52, 694])('isolates an EOF interruption at byte %i exactly once and preserves the original', async cut => {
+    await archiveIntrusionEvidence(archive, [intrusion(), intrusion(87400)]);
+    const folder = path.join(directory, 'liquidity-observations', 'intrusions');
+    const file = path.join(folder, 'archive-test-2026-08.jsonl');
+    const [first, second] = fs.readFileSync(file, 'utf8').trim().split('\n');
+    const original = first + '\n' + second.slice(0, cut);
+    fs.writeFileSync(file, original);
+    await expect(archive.read('intrusions', '2026-08')).rejects.toThrow();
+    expect(fs.readdirSync(folder)).toHaveLength(1);
+    const restarted = new LiquidityObservationArchive(directory, identity);
+    try {
+      await archiveIntrusionEvidence(restarted, [intrusion(87400)]);
+      await archiveIntrusionEvidence(restarted, [intrusion(87400)]);
+      expect(restarted.status()).toMatchObject({ isolatedTails: 1, pendingRecords: 0, lastIsolatedTail: { bytes: cut } });
+      expect((await restarted.read('intrusions', '2026-08')).rows.map(r => r.kind)).toEqual(['first-seen', 'revision']);
+      expect(fs.readFileSync(file, 'utf8').split('\n')[0]).toBe(first);
+      const saved = fs.readdirSync(folder).filter(n => n.includes('.interrupted-'));
+      expect(saved).toHaveLength(1);
+      expect(fs.readFileSync(path.join(folder, saved[0]), 'utf8')).toBe(original);
+    } finally { restarted.close(); }
+  });
+
+  test.each(['middle', 'terminated', 'tamper', 'foreign', 'invalid'])('never repairs %s corruption', async mode => {
+    await archiveSourceCandles(archive, [candle(0)]);
+    const folder = path.join(directory, 'liquidity-observations', 'source-candles');
+    const file = path.join(folder, 'archive-test-2026-08.jsonl');
+    const row = fs.readFileSync(file, 'utf8').trim();
+    const part = row.slice(0, 52);
+    const broken = mode === 'middle' ? part + '\n' + row : mode === 'terminated' ? part + '\n' :
+      mode === 'tamper' ? row.replace('64500', '64501') : mode === 'foreign' ? part.replace('BTC', 'ZEC') :
+        row.slice(0, row.indexOf('"data":') + 7) + '!broken';
+    fs.writeFileSync(file, broken);
+    await expect(archiveSourceCandles(archive, [candle(1)])).rejects.toThrow();
+    expect(fs.readFileSync(file, 'utf8')).toBe(broken);
+    expect(fs.readdirSync(folder)).toHaveLength(1);
+    expect(archive.status().pendingRecords).toBe(1);
+    fs.writeFileSync(file, row);
+    await archiveSourceCandles(archive, [candle(1)]);
+    expect((await archive.read('source-candles', '2026-08')).rows).toHaveLength(2);
+  });
+
+  test('backup failure keeps the damaged bytes and retries the queued observation', async () => {
+    await archiveSourceCandles(archive, [candle(0)]);
+    const file = path.join(directory, 'liquidity-observations', 'source-candles', 'archive-test-2026-08.jsonl');
+    const original = fs.readFileSync(file, 'utf8').slice(0, 30);
+    fs.writeFileSync(file, original);
+    const link = jest.spyOn(fs.promises, 'link').mockRejectedValueOnce(new Error('Cannot preserve original'));
+    await expect(archiveSourceCandles(archive, [candle(0)])).rejects.toThrow('Cannot preserve original');
+    link.mockRestore();
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
+    expect(archive.status().pendingRecords).toBe(1);
+    await archiveSourceCandles(archive, []);
+    expect((await archive.read('source-candles', '2026-08')).rows).toHaveLength(1);
+    expect(archive.status().pendingRecords).toBe(0);
+  });
+
   test('keeps source candles across restarts, duplicates and a rolling display eviction', async () => {
     await archiveSourceCandles(archive, [candle(0), candle(1)]);
     const fresh = new LiquidityObservationArchive(directory, identity);

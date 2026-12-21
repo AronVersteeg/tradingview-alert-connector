@@ -14,7 +14,7 @@ export function jsonlNeedsNewline(file: string): boolean {
 }
 
 // Never materialize a complete history file just to inspect or sample its rows.
-export function* jsonlLines(file: string): Generator<string> {
+export function* jsonlLines(file: string, onUnterminated?: (offset: number) => void): Generator<string> {
   const fd = fs.openSync(file, 'r'), buffer = Buffer.alloc(CHUNK);
   let parts: Buffer[] = [], length = 0, position = 0;
   try {
@@ -40,6 +40,8 @@ export function* jsonlLines(file: string): Generator<string> {
       }
     }
     if (length) {
+      if (position !== size) throw new Error('Short JSONL read.');
+      onUnterminated?.(size - length);
       const line = Buffer.concat(parts, length).toString('utf8').replace(/\r$/, '');
       if (line) yield line;
     }
