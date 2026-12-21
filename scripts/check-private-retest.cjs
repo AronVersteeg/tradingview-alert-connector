@@ -135,7 +135,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         await summary.filter({ hasText: '3,808871 USDC' }).waitFor();
         assert.match(await summary.textContent(), /0,007 BTC/);
         assert.doesNotMatch(await summary.textContent(), /6,32|7,20/);
-        assert.match(await picker.locator('option:checked').textContent(), /3,81.*Actual/);
+        assert.match(await picker.locator('option:checked').textContent(), /^\u2713 .*3,81.*Actual/);
       };
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Geen bewezen' }).waitFor();
       assert.match(total, /6,32/);
@@ -158,6 +158,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.match(await amount.textContent(), /5,81/);
       assert.match(await page.locator('#btcReplayPhasePnl').textContent(), /Correctiestart.*3,81.*Impuls.*2,00/);
       assert.equal(await picker.locator('option').count(), 2);
+      assert.equal(await picker.locator('option').filter({ hasText: /^\u2713 / }).count(), 1);
       await page.locator('#btcReplayYear').selectOption('2026');
       assert.match(await amount.textContent(), /5,81/);
       await page.locator('#btcTradeReplay').screenshot({ path: path.join(__dirname, '../dist/mixed-' + width + '.png') });
@@ -177,6 +178,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       await page.locator('#btcReplayTestRisk').blur();
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Eigen risicoscenario' }).waitFor();
       assert.equal(await page.locator('#btcReplayActual').isVisible(), false);
+      assert.doesNotMatch(await picker.textContent(), /\u2713/);
       assert.match(await amount.textContent(), /8,32/);
       zoneGap = true;
       await page.locator('#btcReplayTestRisk').fill('');
@@ -188,6 +190,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       outage = true;
       await refresh();
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'tijdelijk niet beschikbaar' }).waitFor();
+      assert.doesNotMatch(await picker.textContent(), /\u2713/);
       assert.equal(await amount.textContent(), total);
       assert.doesNotMatch(await summary.textContent(), /3,808871/);
       outage = false;

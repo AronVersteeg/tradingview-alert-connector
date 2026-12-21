@@ -579,7 +579,10 @@ function init(market) {
       const phase = trade.entryPhase === 'correction' ? ' | Correctiestart' : trade.entryPhase === 'impulse' ? ' | Impuls' : '';
       const stateLabel = !live && actual.size ? ` | Model · ${state}` :
         trade.entryMode && state === 'gesloten' ? '' : ` | ${state}`;
-      select.options[index].textContent = `${!live && trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value)}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
+      const option = select.options[index];
+      const amountLabel = !live && trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value);
+      option.textContent = `${live ? '\u2713 ' : ''}${amountLabel}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
+      option.title = live ? 'Geverifieerde koppeling: gerealiseerde P&L volgens dYdX' : '';
     });
     const showTotal = known > 0 || included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';

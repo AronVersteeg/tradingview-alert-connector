@@ -139,6 +139,8 @@ async function exerciseDashboard(sourceKey, market) {
     nodes.get('manualOverrideToken').value = 'wrong-token';
     await loadExecution();
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
+    const selected = () => nodes.get('btcReplayTrade').options[0];
+    assert.doesNotMatch(selected().textContent, /\u2713/);
     nodes.get('manualOverrideToken').value = 'fixture-token';
     await nodes.get('manualOverrideToken').handlers.change();
     assert.equal(requests.at(-1).options.headers['X-Webhook-Token'], 'fixture-token');
@@ -148,13 +150,16 @@ async function exerciseDashboard(sourceKey, market) {
     assert.match(summary(), /11,485039 USDC/);
     assert.doesNotMatch(summary(), /49,13/);
     assert.match(total(), /11,49/);
-    assert.match(nodes.get('btcReplayTrade').options[0].textContent, /11,49.*Actual/);
+    assert.match(selected().textContent, /^\u2713 .*11,49.*Actual/);
+    assert.match(selected().title, /dYdX/);
     assert.match(nodes.get('btcReplayActual').textContent, /1 Actual/);
     assert.equal(nodes.get('btcReplayExecution').hidden, false);
     nodes.get('manualOverrideToken').value = '';
     nodes.get('manualOverrideToken').handlers.input();
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
     assert.doesNotMatch(summary(), /11,485039/);
+    assert.doesNotMatch(selected().textContent, /\u2713/);
+    assert.equal(selected().title, '');
     assert.match(total(), /49,13/);
     assert.ok(cells.some(value => value.includes('al een positie open')));
     nodes.get('manualOverrideToken').value = 'fixture-token';
@@ -165,6 +170,7 @@ async function exerciseDashboard(sourceKey, market) {
     nodes.get('btcReplayTestRisk').handlers.change();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(requests.length, count + 2);
+    assert.doesNotMatch(selected().textContent, /\u2713/);
     assert.match(total(), /49,13/);
     assert.ok(requests.at(-2).url.includes('sizingBudget=12'));
     assert.ok(requests.at(-1).url.includes('sizingBudget=12'));
