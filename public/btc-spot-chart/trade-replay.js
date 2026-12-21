@@ -1,4 +1,4 @@
-import { actualResults, executionLink, setupMode } from './retest-comparison.mjs?v=actual-1';
+import { actualResults, executionLink, setupMode, sameSizeBeforeFunding } from './retest-comparison.mjs?v=separate-1';
 
 const root = document.getElementById('btcTradeReplay');
 const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
@@ -40,13 +40,10 @@ function init(market) {
   let chart, candles, entryPoint, exitPoint, stops, fractalMarkers, annotations, snapshot, timer, nonce = 0;
   let list, riskBudget, riskFactor = 1;
   let liveSignals, executionMessage = '';
-  let actual = new Map();
   const defaultSizing = () => sizing.value === 'risk-and-collateral' && !percentBudget() &&
     !testRisk.value.trim() && !sizingEquity.value.trim();
-  const useActual = () => list?.standard && defaultSizing();
-  const exitTime = trade => actual.get(trade.id)?.closedAt ?? trade.closedAt;
-  const isClosed = trade => actual.has(trade.id) || trade.status === 'CLOSED';
-  const resultYear = trade => isClosed(trade) && Number.isFinite(exitTime(trade)) ? exitYear.format(exitTime(trade)) : '';
+  const canCompare = () => list?.standard && defaultSizing();
+  const resultYear = trade => trade.status === 'CLOSED' && Number.isFinite(trade.closedAt) ? exitYear.format(trade.closedAt) : '';
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
@@ -270,8 +267,6 @@ function init(market) {
   }
 
   function pnl(trade) {
-    const live = actual.get(trade.id);
-    if (live) return { label: 'Actual · dYdX', value: live.execution.reportedPnl, note: 'Gerealiseerd · funding apart' };
     if (Number.isFinite(trade.costs?.netPnlUsd)) {
       const { costs } = trade;
       const note = costs.exitFeeEstimated ? 'Ongerealiseerd · inclusief geschatte uitstapfee' : 'Gesloten in de retest';
@@ -290,25 +285,19 @@ function init(market) {
 
   function tradeSummary(trade) {
     const estimate = pnl(trade);
-    const live = actual.get(trade.id);
     const gross = trade.grossPnl ?? trade.markToMarket?.grossPnl;
     const costs = trade.costs;
     const formatPnl = value => pnlMoney.format(value * riskFactor);
     const entries = [
-      [estimate.label, live ? usdc(estimate.value) : estimate.value === undefined ? '—' : pnlMoney.format(estimate.value), estimate.note],
-      ...(live ? [
-        ['dYdX-volume', quantity.format(live.execution.filledSize) + ' ' + asset],
-        ['dYdX-instap', date.format(live.openedAt) + ' · $' + price.format(live.entryPrice)],
-        ['dYdX-uitstap', date.format(live.closedAt) + ' · $' + price.format(live.exitPrice)],
-        ['dYdX-funding (apart)', usdc(live.execution.reportedFunding)]
-      ] : costs ? [
+      [estimate.label, estimate.value === undefined ? '—' : pnlMoney.format(estimate.value), estimate.note],
+      ...(costs ? [
         ['Bruto P&L', formatPnl(gross)],
         [costs.exitFeeEstimated ? 'Takerfees (incl. geschatte exit)' : 'Takerfees', formatPnl(-costs.entryFeeUsd - costs.exitFeeUsd)],
         [costs.missingFundingHours ? 'Funding (onvolledig)' : 'Funding',
           costs.fundingHours > 0 && costs.missingFundingHours === costs.fundingHours ? 'Onbekend'
             : formatPnl(costs.fundingPnlUsd)]
       ] : []),
-      [live ? 'Begin replay' : 'Begin', `${trade.direction.toUpperCase()} · ${date.format(trade.openedAt)} · $${price.format(trade.entryPrice)}`],
+      ['Begin model', `${trade.direction.toUpperCase()} · ${date.format(trade.openedAt)} · $${price.format(trade.entryPrice)}`],
       ...(trade.entryMode ? [['Entrystrategie', entryStyle(trade).name]] : []),
       ['Gebroken gaprand', '$' + price.format(trade.gapEdge)],
       ...(trade.dailyLevels?.length ? [['Gebroken Daily (Spot)', trade.dailyLevels.map(value => '$' + price.format(value)).join(' / ')]] : []),
@@ -322,7 +311,7 @@ function init(market) {
         trade.sizingEvidence.referenceSource === 'logged-indexer' ? 'dYdX-indexer uit live log' : 'geschat met uuropening'}`]] : []),
       ['Initieel prijsrisico (model)', '$' + price.format(trade.riskUsd * riskFactor)],
       ['TP', 'Geen'],
-      [live ? 'Exitcandle replay' : 'Exitcandle', trade.closedAt === undefined ? (trade.status === 'INCOMPLETE' ? 'Onbekend: dYdX-data ontbreekt' : 'Open in retest')
+      ['Exitcandle model', trade.closedAt === undefined ? (trade.status === 'INCOMPLETE' ? 'Onbekend: dYdX-data ontbreekt' : 'Open in retest')
         : `${date.format(trade.closedAt)} · $${price.format(trade.exitPrice)}`]
     ];
     summary.replaceChildren(...entries.map(([label, value, note], index) => {
@@ -345,9 +334,13 @@ function init(market) {
   const usdc = n => Number.isFinite(n) ? precise.format(n) + ' USDC' : 'onbekend';
   let executionRequest = 0, refreshTimer;
 
+  // Private checks only decorate the picker and its separate execution panel.
+  // Never rebuild the simulation, chart or filter selection on a private refresh.
   function showExecutionComparison() {
     comparison.hidden = zoneOnly || !list;
-    loadExecution.hidden = !useActual();
+    loadExecution.hidden = !canCompare();
+    el('Actual').hidden = true;
+    el('Actual').textContent = '';
     execution.hidden = true;
     execution.replaceChildren();
     comparisonStatus.textContent = '';
@@ -356,6 +349,9 @@ function init(market) {
     const modes = list.strategy === 'zone' ? [...list.modes, 'atr-purple', 'purple'] : list.modes ?? [list.strategy];
     const rows = [];
     const selected = list.trades.find(t => t.id === select.value);
+    const signals = canCompare() && liveSignals ? liveSignals : [];
+    const links = actualResults(list, signals, snapshot?.trade);
+    for (const id of list.conflicts) links.delete(id);
     let selectedReason = '';
     const evidenceReasons = {
       'missing-identity': 'Positiebewijs ontbreekt',
@@ -366,10 +362,11 @@ function init(market) {
     const explanations = { 'dydx-hour-missing': 'dYdX-entryuur ontbreekt', 'position-already-open': 'al een positie open',
       'fractal-history-incomplete': 'onvoldoende dYdX-fractalhistorie', 'fractal-stop-invalid': 'geen geldige sizingfractal',
       'below-order-minimum': 'onder de dYdX-minimumgrootte', 'initial-stop-invalid': 'initiële stop niet geldig in de simulatie' };
-    if (useActual()) for (const signal of liveSignals ?? []) {
+    for (const signal of signals) {
       if (!modes.includes(setupMode(signal)) || !Number.isFinite(signal.signalAt)) continue;
-      const { row, reason } = executionLink(list, liveSignals, signal, snapshot?.trade);
+      const { row, reason } = executionLink(list, signals, signal, snapshot?.trade);
       if (row) continue;
+      if (reason === 'lijst en tradedetail verschillen') list.conflicts.add(String(signal.closedAt));
       if (selected && signal.closedAt === selected.openedAt && selected.direction === signal.direction &&
           setupMode(signal) === (selected.entryMode ?? list.strategy)) {
         selectedReason = reason === 'unverified' ? evidenceReasons[signal.verification] ?? evidenceReasons.unverified : reason;
@@ -379,8 +376,35 @@ function init(market) {
       const why = reason === 'missing' ? explanations[skip?.reason] ?? 'geen modelentry in deze modus' : reason;
       rows.push([strategies[setupMode(signal)].name + ' · ' + date.format(signal.signalAt), 'Niet meegeteld: ' + why]);
     }
-    const unlinked = selected && !actual.has(selected.id) && liveSignals;
-    const message = !useActual() ? 'Eigen risicoscenario · uitsluitend simulatie.' :
+    let linked = 0;
+    list.visible.forEach((trade, i) => {
+      const option = select.options[i];
+      const verified = links.has(trade.id);
+      if (verified) linked++;
+      option.label = option.textContent + (verified ? ' | \u2713 dYdX' : '');
+      option.title = verified ? 'Modelbedrag · geverifieerde dYdX-uitvoering apart' : 'Simulatie';
+    });
+    el('Actual').hidden = !linked;
+    el('Actual').textContent = linked ? `\u2713 ${linked} dYdX-${linked === 1 ? 'koppeling' : 'koppelingen'} · buiten modeltotaal` : '';
+    const live = selected && links.get(selected.id);
+    if (live) {
+      const result = live.execution;
+      const beforeFunding = snapshot?.trade.id === selected.id && sameSizeBeforeFunding(snapshot.trade, live);
+      rows.unshift(
+        ['Gerealiseerd op dYdX', usdc(result.reportedPnl)],
+        ['Funding (apart)', usdc(result.reportedFunding)],
+        ['Werkelijke omvang', quantity.format(result.filledSize) + ' ' + asset],
+        ['Instap', date.format(live.openedAt) + ' · $' + price.format(live.entryPrice)],
+        ['Uitstap', date.format(live.closedAt) + ' · $' + price.format(live.exitPrice)],
+        ...(beforeFunding ? [
+          ['Model op echt volume, excl. funding', pnlMoney.format(beforeFunding.model)],
+          ['Actual minus model, excl. funding', pnlMoney.format(beforeFunding.delta)]
+        ] : [])
+      );
+    }
+    const unlinked = selected && !live && liveSignals;
+    const message = !canCompare() ? 'Eigen risicoscenario · uitsluitend simulatie.' :
+      live ? '\u2713 dYdX-uitvoering bij dit signaal · historische strategieversie niet geverifieerd.' :
       executionMessage || (unlinked ? 'Geen bewezen dYdX-koppeling voor deze trade · ' +
         (list.conflicts.has(selected.id) ? 'Afwijkende modelgegevens' : selectedReason || 'Geen passend instapbewijs') + '.' : '');
     comparisonStatus.textContent = message;
@@ -395,27 +419,17 @@ function init(market) {
     execution.hidden = !rows.length;
   }
 
-  function projectResults() {
-    actual = useActual() && liveSignals ? actualResults(list, liveSignals, snapshot?.trade) : new Map();
-    if (list) {
-      for (const id of list.conflicts) actual.delete(id);
-      populateYears();
-      void applyYearFilter(true);
-    }
-    showExecutionComparison();
-  }
-
   function clearExecutions() {
     ++executionRequest;
     clearTimeout(refreshTimer);
     liveSignals = undefined;
     executionMessage = '';
     loadExecution.disabled = false;
-    projectResults();
+    showExecutionComparison();
   }
 
   async function loadExecutions() {
-    if (zoneOnly || !list || !useActual()) return;
+    if (zoneOnly || !list || !canCompare()) return;
     const token = privateToken?.value.trim();
     if (!token) {
       clearExecutions();
@@ -448,8 +462,8 @@ function init(market) {
         loadExecution.disabled = false;
         if (privateToken.value.trim() !== token) clearExecutions();
         else {
-          projectResults();
-          if (retry && window.setTimeout && useActual()) refreshTimer = window.setTimeout(() => {
+          showExecutionComparison();
+          if (retry && window.setTimeout && canCompare()) refreshTimer = window.setTimeout(() => {
             if (!document.hidden) void loadExecutions();
           }, 60_000);
         }
@@ -497,11 +511,6 @@ function init(market) {
       if (request !== nonce) return;
       snapshot = data;
       const { trade } = data;
-      if (liveSignals && actual.has(trade.id) && !actualResults(list, liveSignals, trade).has(trade.id)) {
-        list.conflicts.add(trade.id);
-        projectResults();
-        if (request !== nonce) return;
-      }
       if (trade.entryMode) {
         entryLegend.textContent = `Entry: ${entryStyle(trade).name}`;
         entryLegend.style.color = trade.entryMode === 'atr-purple-plus' ? '#81a9fa' : entryStyle(trade).color;
@@ -524,7 +533,7 @@ function init(market) {
 
   function tradeStatus(data) {
     const filtered = Boolean(year.value);
-    const partialFunding = list.visible.filter(trade => !actual.has(trade.id) && trade.costs?.missingFundingHours > 0).length;
+    const partialFunding = list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length;
     const coverage = coverageText(data);
     const scenario = data.sizingScenario;
     status.textContent = [
@@ -534,7 +543,7 @@ function init(market) {
       scenario ? `Risico + onderpand (scenario): $${price.format(scenario.equity)} constant modelkapitaal, volledig vrij; ${feePercent.format(scenario.riskPct)} budget. Huidige dYdX-marktspecificaties; geen historisch onderpand of orderboek` : 'Budgetmodel zonder live-sizinglimieten',
       scenario && data.skippedMinimumSize > 0 ? `${data.skippedMinimumSize} onder minimumgrootte` : '',
       data.costModel ? `Model: ${feePercent.format(data.costModel.takerFeeRate)} taker per fill · historische funding · zonder slippage` : 'Model vóór kosten',
-      filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op exitdatum (Amsterdam)` : '',
+      filtered ? `${year.value}: ${list.visible.length} gesloten ${list.visible.length === 1 ? 'trade' : 'trades'} · op modeluitstap (Amsterdam)` : '',
       filtered && coverage ? `Volledig retestvenster: ${coverage}` : coverage,
       !filtered && Number.isInteger(data.tradeCount) ? data.tradeCount ? `${data.tradeCount} gesimuleerde trades`
         : `Geen gesimuleerde entries · ${data.candidateCount} ${strategyName()}-signalen` : '',
@@ -575,39 +584,33 @@ function init(market) {
     // Notional-based fees and funding scale with the simulated position size.
     riskFactor = riskBudget / list.riskBudgetUsd;
 
-    let total = 0, known = 0, actualCount = 0;
+    let total = 0, known = 0;
     const phaseTotals = { correction: 0, impulse: 0 };
     let included = 0;
     list.visible.forEach((trade, index) => {
-      const live = actual.get(trade.id);
-      if (live) actualCount++;
-      const state = live ? 'Actual' : trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
+      const state = trade.status === 'OPEN' ? 'open' : trade.status === 'INCOMPLETE' ? 'onvolledig' : 'gesloten';
       const { value } = pnl(trade);
-      if (isClosed(trade)) {
+      if (trade.status === 'CLOSED') {
         included++;
         if (value !== undefined) {
           total += value; known++;
           if (Object.hasOwn(phaseTotals, trade.entryPhase)) phaseTotals[trade.entryPhase] += value;
         }
       }
-      const displayedAt = year.value ? exitTime(trade) : trade.openedAt;
+      const displayedAt = year.value ? trade.closedAt : trade.openedAt;
       const mode = trade.entryMode ? ` | ${entryStyle(trade).name}` : '';
       const phase = trade.entryPhase === 'correction' ? ' | Correctiestart' : trade.entryPhase === 'impulse' ? ' | Impuls' : '';
-      const stateLabel = live ? ' | Actual' : ` | Model · ${state}`;
       const option = select.options[index];
-      const amountLabel = !live && trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value);
-      option.textContent = `${live ? '\u2713 ' : ''}${amountLabel}${stateLabel} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
-      option.title = live ? 'Geverifieerde koppeling: gerealiseerde P&L volgens dYdX' : 'Simulatie, geen geverifieerde dYdX-P&L';
+      const amountLabel = trade.status === 'OPEN' ? 'Geen gerealiseerde P&L' : value === undefined ? 'P&L —' : pnlMoney.format(value);
+      option.textContent = `${amountLabel} | Model · ${state} | ${trade.direction.toUpperCase()}${mode}${phase} | ${date.format(displayedAt)}`;
+      option.label = option.textContent;
+      option.title = 'Simulatie';
     });
     const showTotal = known > 0 || included === 0;
     const amount = showTotal ? pnlMoney.format(total) : '\u2014';
     const basis = list.costModel ? 'na takerfees en beschikbare funding' : 'vóór kosten';
-    const partialFunding = list.visible.filter(trade => !actual.has(trade.id) && trade.costs?.missingFundingHours > 0).length;
-    const mix = actualCount + ' Actual · ' + (included - actualCount) + ' model';
-    el('Actual').hidden = !actualCount;
-    el('Actual').textContent = actualCount ? mix + ' · 1 USDC ≈ $1' : '';
-    const description = `Gesloten P&L${year.value ? ' in ' + year.value : ''}: ${mix}. Model ${basis}.` +
-      (actualCount ? ' Actual: gerapporteerde dYdX-P&L, funding apart.' : '') +
+    const partialFunding = list.visible.filter(trade => trade.costs?.missingFundingHours > 0).length;
+    const description = `Model-P&L${year.value ? ' in ' + year.value : ''}: ${included} gesloten modeltrades, ${basis}.` +
       (partialFunding ? ` Funding onvolledig bij ${partialFunding} trades.` : '') +
       (known < included ? ` ${included - known} zonder P&L niet meegeteld.` : '');
     if (list.strategy === 'zone') {
@@ -637,7 +640,7 @@ function init(market) {
     year.hidden = !available.size;
   }
 
-  async function applyYearFilter(projecting = false) {
+  async function applyYearFilter() {
     if (!list) return;
     const previous = select.value;
     list.visible = year.value ? list.trades.filter(trade => resultYear(trade) === year.value) : list.trades;
@@ -656,7 +659,8 @@ function init(market) {
       return;
     }
     applyRiskScenario();
-    if (snapshot?.trade.id !== select.value && !(projecting === true && previous === select.value && !snapshot)) await showTrade();
+    if (snapshot?.trade.id !== select.value) await showTrade();
+    else showExecutionComparison();
   }
 
   async function showList() {
@@ -695,7 +699,7 @@ function init(market) {
       riskControls.hidden = false;
       populateYears();
       const detailsReady = applyYearFilter();
-      if (useActual()) void loadExecutions();
+      if (canCompare()) void loadExecutions();
       else showExecutionComparison();
       await detailsReady;
     } catch (error) { if (request === nonce) status.textContent = error.message; }

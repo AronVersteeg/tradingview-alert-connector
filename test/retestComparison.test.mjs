@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { actualResults, comparableRetestDelta, compareRetestWithExecution, executionLink } from '../public/btc-spot-chart/retest-comparison.mjs';
+import { actualResults, comparableRetestDelta, compareRetestWithExecution, executionLink, sameSizeBeforeFunding } from '../public/btc-spot-chart/retest-comparison.mjs';
 
 const openedAt = Date.parse('2026-12-03T06:00:00Z');
 const trade = { signalAt: openedAt - 3600000, id: String(openedAt), closedAt: Date.parse('2026-12-06T11:00:00Z'), status: 'CLOSED', direction: 'short', openedAt, size: 0.00415578, grossPnl: 47.6909209,
@@ -50,7 +50,16 @@ test('rejects duplicate, missing, stale, open, incomplete, unverified and incohe
   assert.equal(executionLink(list, [verified], verified, trade).row.id, trade.id);
 });
 
-test('only replace a unique covered row with the matching mode, even at zero or before simulated exit', () => {
+test('equal volume comparison excludes funding on both sides, even with partial coverage', () => {
+  const model = { ...trade, size: 2, grossPnl: 12, costs: { ...trade.costs, entryFeeUsd: 1, exitFeeUsd: 2 } };
+  const real = { ...live, execution: { ...live.execution, filledSize: 1, reportedPnl: -1 } };
+  assert.deepEqual(sameSizeBeforeFunding(model, real), { model: 4.5, delta: -5.5 });
+  assert.equal(sameSizeBeforeFunding(trade, real), undefined);
+  assert.equal(sameSizeBeforeFunding({ ...model, status: 'OPEN' }, real), undefined);
+  assert.equal(sameSizeBeforeFunding(model, { ...real, execution: { ...real.execution, sizeComparable: false } }), undefined);
+});
+
+test('only link a unique covered row with the matching mode, even at zero or before simulated exit', () => {
   const signal = { position: { ...live, execution: { ...live.execution, reportedPnl: 0 } },
     verification: 'verified', setup: 'atr-purple-line', direction: 'short', signalAt: trade.signalAt, closedAt: openedAt };
   const row = { ...trade, entryMode: 'atr-purple', entryPhase: 'correction' };
@@ -147,25 +156,26 @@ async function exerciseDashboard(sourceKey, market) {
     const cells = nodes.get('btcReplayExecution').children.map(row => row.children[1].textContent);
     const summary = () => nodes.get('btcReplaySummary').children.map(row => row.children[1].textContent).join(' ');
     const total = () => nodes.get('btcReplayTotalPnl').value;
-    assert.match(summary(), /11,485039 USDC/);
-    assert.doesNotMatch(summary(), /49,13/);
-    assert.match(total(), /11,49/);
-    assert.match(selected().textContent, /^\u2713 .*11,49.*Actual/);
+    assert.match(cells.join(' '), /11,485039 USDC/);
+    assert.doesNotMatch(summary(), /11,485039 USDC/);
+    assert.match(summary(), /49,13/);
+    assert.match(total(), /49,13/);
+    assert.match(selected().label, /49,13.*Model.*\u2713 dYdX/);
     assert.match(selected().title, /dYdX/);
-    assert.match(nodes.get('btcReplayActual').textContent, /1 Actual/);
+    assert.match(nodes.get('btcReplayActual').textContent, /1 dYdX-koppeling/);
     assert.equal(nodes.get('btcReplayExecution').hidden, false);
     nodes.get('manualOverrideToken').value = '';
     nodes.get('manualOverrideToken').handlers.input();
     assert.equal(nodes.get('btcReplayExecution').hidden, true);
     assert.doesNotMatch(summary(), /11,485039/);
-    assert.doesNotMatch(selected().textContent, /\u2713/);
+    assert.doesNotMatch(selected().label, /\u2713/);
     assert.match(selected().title, /Simulatie/);
     assert.match(selected().textContent, /Model/);
     assert.match(total(), /49,13/);
     assert.ok(cells.some(value => value.includes('al een positie open')));
     nodes.get('manualOverrideToken').value = 'fixture-token';
     await loadExecution();
-    assert.match(total(), /11,49/);
+    assert.match(total(), /49,13/);
     const count = requests.length;
     nodes.get('btcReplayTestRisk').value = '12';
     nodes.get('btcReplayTestRisk').handlers.change();

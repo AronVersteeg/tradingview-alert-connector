@@ -77,7 +77,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
           receipts: entry.receipts }), { flag: 'wx' });
       }
       closed = false;
-      let zoneGap = false;
+      let zoneGap = false, modelOpen = false;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       // Only accelerate the Retest refresh, leaving page startup and chart timers untouched.
       await page.addInitScript(() => {
@@ -107,6 +107,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
           costs: { netPnlUsd: 6.323084793, missingFundingHours: 1, entryFeeUsd: 0.4,
             exitFeeUsd: 0.476915207, fundingHours: 1 },
           ...(q.has('modes') && { entryMode: 'atr-purple' }), ...(zone && { entryPhase: 'correction' }) };
+        if (modelOpen) Object.assign(trade, { status: 'OPEN', closedAt: undefined, exitPrice: undefined });
         const oldAt = openedAt - 6 * hour;
         const old = { ...trade, entryPhase: 'impulse', entryMode: 'atr', signalAt: oldAt - hour, openedAt: oldAt,
           closedAt: oldAt + hour, id: String(oldAt), costs: { ...trade.costs, netPnlUsd: 2 } };
@@ -142,10 +143,12 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const amount = page.locator('#btcReplayTotalPnl');
       const picker = page.locator('#btcReplayTrade');
       const checkActual = async () => {
-        await summary.filter({ hasText: '3,808871 USDC' }).waitFor();
-        assert.match(await summary.textContent(), /0,007 BTC/);
-        assert.doesNotMatch(await summary.textContent(), /6,32|7,20/);
-        assert.match(await picker.locator('option:checked').textContent(), /^\u2713 .*3,81.*Actual/);
+        await box.filter({ hasText: '3,808871 USDC' }).waitFor();
+        await summary.filter({ hasText: '6,32' }).waitFor();
+        assert.match(await box.textContent(), /0,007 BTC/);
+        assert.match(await box.textContent(), /Model op echt volume.*3,69.*Actual minus model.*0,12/);
+        assert.doesNotMatch(await summary.textContent(), /3,808871|0,007 BTC/);
+        assert.match(await picker.locator('option:checked').getAttribute('label'), /6,32.*Model.*\u2713 dYdX/);
       };
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Geen bewezen' }).waitFor();
       assert.match(await page.locator('#btcReplayComparisonStatus').textContent(), /Geen bevestigde sluiting/);
@@ -155,7 +158,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const refresh = () => page.locator('#btcReplayLoadExecution').click();
       await page.evaluate(() => window.nextExecutionRefresh());
       await checkActual();
-      assert.match(await amount.textContent(), /3,81/);
+      assert.equal(await amount.textContent(), total);
       await page.locator('#btcReplayCanvas canvas').first().waitFor();
       await refresh();
       await checkActual();
@@ -163,24 +166,26 @@ const server = app.listen(0, '127.0.0.1', async () => {
       await choose('combo');
       await page.locator('#btcReplayTitle').filter({ hasText: 'Combi' }).waitFor();
       await checkActual();
-      assert.match(await amount.textContent(), /3,81/);
+      assert.equal(await amount.textContent(), total);
       await choose('zone');
       await checkActual();
-      assert.match(await amount.textContent(), /5,81/);
-      assert.match(await page.locator('#btcReplayPhasePnl').textContent(), /Correctiestart.*3,81.*Impuls.*2,00/);
+      assert.match(await amount.textContent(), /8,32/);
+      assert.match(await page.locator('#btcReplayPhasePnl').textContent(), /Correctiestart.*6,32.*Impuls.*2,00/);
       assert.equal(await picker.locator('option').count(), 2);
-      assert.equal(await picker.locator('option').filter({ hasText: /^\u2713 / }).count(), 1);
+      assert.equal(await picker.locator('option[label*="\u2713"]').count(), 1);
       await page.locator('#btcReplayYear').selectOption('2026');
-      assert.match(await amount.textContent(), /5,81/);
+      assert.match(await amount.textContent(), /8,32/);
       await page.locator('#btcTradeReplay').screenshot({ path: path.join(__dirname, '../dist/mixed-' + width + '.png') });
       const originalExit = official.closedAt;
       official.closedAt = '2026-12-31T23:05:00Z'; // 1 January in Amsterdam
+      official.realizedPnl = '-1.25';
       await refresh();
-      await amount.filter({ hasText: '2,00' }).waitFor();
-      await page.locator('#btcReplayYear').selectOption('2027');
-      await checkActual();
-      assert.match(await amount.textContent(), /3,81/);
-      assert.equal(await picker.locator('option').count(), 1);
+      await box.filter({ hasText: '-1,25 USDC' }).waitFor();
+      assert.match(await amount.textContent(), /8,32/);
+      assert.equal(await picker.locator('option').count(), 2);
+      assert.equal(await page.locator('#btcReplayYear option[value="2027"]').count(), 0);
+      assert.equal(await page.locator('#btcReplayYear').inputValue(), '2026');
+      official.realizedPnl = '3.808871';
       official.closedAt = originalExit;
       await page.locator('#btcReplayYear').selectOption('');
       await refresh();
@@ -189,7 +194,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       await page.locator('#btcReplayTestRisk').blur();
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'Eigen risicoscenario' }).waitFor();
       assert.equal(await page.locator('#btcReplayActual').isVisible(), false);
-      assert.doesNotMatch(await picker.textContent(), /\u2713/);
+      assert.equal(await picker.locator('option[label*="\u2713"]').count(), 0);
       assert.match(await amount.textContent(), /8,32/);
       zoneGap = true;
       await page.locator('#btcReplayTestRisk').fill('');
@@ -198,11 +203,21 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.doesNotMatch(await box.textContent(), /6,323084793|3,808871/);
       await choose('atr-purple');
       await checkActual();
+      modelOpen = true;
+      await choose('combo');
+      await page.locator('#btcReplayTitle').filter({ hasText: 'Combi' }).waitFor();
+      await box.filter({ hasText: '3,808871 USDC' }).waitFor();
+      assert.match(await picker.locator('option:checked').getAttribute('label'), /Geen gerealiseerde.*Model.*open/);
+      assert.doesNotMatch(await box.textContent(), /Model op echt volume/);
+      assert.match(await amount.textContent(), /0,00/);
+      modelOpen = false;
+      await choose('atr-purple');
+      await checkActual();
       outage = true;
       await refresh();
       await page.locator('#btcReplayComparisonStatus').filter({ hasText: 'tijdelijk niet beschikbaar' }).waitFor();
       assert.match(await picker.locator('option:checked').textContent(), /6,32.*Model/);
-      assert.doesNotMatch(await picker.textContent(), /\u2713/);
+      assert.equal(await picker.locator('option[label*="\u2713"]').count(), 0);
       assert.equal(await amount.textContent(), total);
       assert.doesNotMatch(await summary.textContent(), /3,808871/);
       outage = false;
@@ -210,12 +225,13 @@ const server = app.listen(0, '127.0.0.1', async () => {
       await checkActual();
       await enter('');
       assert.equal(await amount.textContent(), total);
+      assert.equal(await picker.locator('option[label*="\u2713"]').count(), 0);
       assert.equal(await box.textContent(), '');
       assert.doesNotMatch(await page.locator('#btcTradeReplay').textContent(), /3,808871|0,007 BTC/);
       assert.deepEqual(errors, []);
       await page.close();
       assert.equal(fs.readFileSync('fixture.json', 'utf8'), width === 390 ? '{"gapDailyEntry":{}}' : state);
-      console.log(width, 'authorized refresh, unique replacement, private reset, Combi, Zone, year, model-only risk, Zone gap, outage passed');
+      console.log(width, 'separate Actual, private reset, Combi, Zone, year boundary, open model, custom risk, Zone gap, outage passed');
     }
     assert.ok(reads >= 16);
     assert.equal(forbidden, 0);

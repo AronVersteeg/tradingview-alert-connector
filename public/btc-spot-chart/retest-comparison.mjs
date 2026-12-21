@@ -44,7 +44,7 @@ export function executionLink(list, signals, signal, detail) {
   return { row };
 }
 
-// Display projection only. Neither the simulation nor its open-position/next-entry logic changes.
+// Evidence for a separate panel, never a replacement for a simulated close.
 export function actualResults(list, signals, detail) {
   const actual = new Map();
   for (const signal of signals ?? []) {
@@ -79,4 +79,15 @@ export function comparableRetestDelta(match) {
   if (actual?.sizeComparable !== true || !Number.isFinite(actual.reportedFunding) || match.retestBasis !== 'net' ||
       !Number.isFinite(match.retestPnl) || !Number.isFinite(actual.reportedPnl)) return;
   return { modelAtLiveSize: match.retestPnl, modelMinusLive: match.retestPnl - actual.reportedPnl };
+}
+
+// dYdX reports funding separately. Compare fees on both sides, without assuming
+// missing funding was zero or that the historical trading rules were identical.
+export function sameSizeBeforeFunding(trade, live) {
+  const actual = live?.execution, costs = trade?.costs;
+  if (trade?.status !== 'CLOSED' || live?.status !== 'CLOSED' || actual?.sizeComparable !== true ||
+      costs?.exitFeeEstimated || ![trade.size, trade.grossPnl, costs?.entryFeeUsd, costs?.exitFeeUsd,
+        actual.filledSize, actual.reportedPnl].every(Number.isFinite) || trade.size <= 0 || actual.filledSize <= 0) return;
+  const model = (trade.grossPnl - costs.entryFeeUsd - costs.exitFeeUsd) * actual.filledSize / trade.size;
+  if (Number.isFinite(model)) return { model, delta: actual.reportedPnl - model };
 }
