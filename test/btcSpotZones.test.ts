@@ -57,6 +57,19 @@ test('a missing gap frame leaves a hole, not a projection through the missing ho
     .toEqual([[h(4), h(6)], [h(7), h(8)]]);
 });
 
+test('a same-day pivot before loaded history leaves only the uncertain interval blank', () => {
+  const loaded = candles.slice(75);
+  const first = { ...daily(0, 12), originTime: null };
+  const source = { ...btc, from: h(0) * 1000, through: h(120) * 1000, purples: [signal(5)] };
+  const chart = (levels: any[]) => buildBtcZones(source, {
+    ...btc, evaluatedThrough: new Date(h(120) * 1000).toISOString(), levels
+  }, loaded, gaps, h(120) * 1000);
+  expect(chart([first]).zones).toEqual([]);
+  expect(chart([first, { ...daily(24, 1), originTime: null }]).zones).toEqual([
+    { fromTime: h(96), toTime: h(120), lower: 90, upper: 105, phase: 'correction', openEnded: true }
+  ]);
+});
+
 test('the fill sits behind candles and uses the same adjustable right edge as the box', () => {
   const layer = new GapBoxPrimitive();
   layer.attached({ chart: { timeScale: () => ({ logicalToCoordinate: (i: number) => i }) },

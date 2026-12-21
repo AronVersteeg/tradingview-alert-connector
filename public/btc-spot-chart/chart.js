@@ -125,7 +125,10 @@
     scheduleOrderBlockHistory();
   }
 
-  const needsOrderBlockHistory = () => byId('spotChartOrderBlocks').checked;
+  // Two extra pages for Zones, outside the hourly entry window. Further pages
+  // load on pan, using the same single-flight request as Order Blocks.
+  const needsOrderBlockHistory = () => byId('spotChartOrderBlocks').checked ||
+    (zonesToggle?.checked && candles.length <= 2000 && Date.now() % 3600000 >= 120000);
 
   function scheduleOrderBlockHistory() {
     if (orderBlockHistoryTimer || !active || destroyed || !initialData || !hasMore ||
@@ -237,6 +240,9 @@
       status.textContent = zoneModel.stale
         ? 'Zones t/m ' + dateText(zoneModel.through, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
         : 'Zones: ' + ({ impulse: 'Impuls', correction: 'Correctie' }[zoneModel.phase] || 'onvoldoende data');
+      if (zoneModel.zones.length) status.textContent += ' | zichtbaar vanaf ' +
+        dateText(zoneModel.zones[0].fromTime, { day: 'numeric', month: 'short', year: 'numeric' });
+      if (zoneSource.geometry?.archiveError) status.textContent += ' | archief onvolledig';
     } catch {
       zoneInputs = zoneModel = undefined;
       gapLayer.setZones([]);
@@ -277,6 +283,7 @@
     zoneInputs = undefined;
     projectZones();
     void refreshZones();
+    if (zonesToggle.checked) scheduleOrderBlockHistory();
   }
   zonesToggle?.addEventListener('change', toggleZones);
   if (zonesToggle?.checked) toggleZones();
@@ -824,7 +831,7 @@
         legend(hovering ? candles.find((candle) => candle.time === value.time) : candles[candles.length - 1]);
       });
       chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-        if (range && range.from < 35 && initialData && active) void loadOlder();
+        if (range && range.from < (zonesToggle?.checked ? 180 : 35) && initialData && active) void loadOlder();
       });
       window.btcSpotChart = Object.freeze({
         symbol, market, venue: 'Binance Spot', interval: '1h', chart,

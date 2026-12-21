@@ -63,6 +63,8 @@ export class PaperDashboard {
       onDemand: true, retryAt: this.retryAt || undefined };
   }
 
+  historyDirectory() { return this.replica.historyDirectory(); }
+
   getZoneStatus() {
     const close = closedThrough();
     return { market: this.market, enabled: true, expectedThrough: close, ...this.execution, ...this.zone.status(close) };

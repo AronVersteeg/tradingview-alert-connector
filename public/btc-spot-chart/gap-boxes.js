@@ -49,7 +49,7 @@
       previous = row;
     }
     if (current) current.toTime = previous.availableAt;
-    return { boxes, evaluatedThrough: previous.availableAt, coverageFrom: rows[0].availableAt,
+    return { boxes, modelVersion: timeline.modelVersion, evaluatedThrough: previous.availableAt, coverageFrom: rows[0].availableAt,
       history: timeline.history ? { ...timeline.history } : undefined };
   }
 
@@ -92,6 +92,28 @@
     } };
   }
 
+  // Extend the colour layer only. Never feed reconstructed boxes into signals,
+  // active edges, trade markers or the server-side Zone switch.
+  function olderZoneBoxes(geometry, gaps, symbol, from) {
+    if (!geometry || from >= gaps.coverageFrom) return [];
+    if (geometry.symbol !== symbol || geometry.venue !== 'Binance Spot' ||
+        !gaps.modelVersion || geometry.modelVersion !== gaps.modelVersion || !Array.isArray(geometry.boxes)) return [];
+    const older = [];
+    let previous = 0;
+    for (const row of geometry.boxes) {
+      if (!Array.isArray(row) || row.length !== 4) return [];
+      const [start, end, lower, upper] = row;
+      if (![start, end].every(t => Number.isSafeInteger(t) && t % HOUR === 0) ||
+          start < previous || end <= start || !Number.isFinite(lower) || !Number.isFinite(upper) ||
+          lower <= 0 || upper <= lower) return [];
+      previous = end;
+      if (end > from && start < gaps.coverageFrom) older.push({
+        fromTime: start, toTime: Math.min(end, gaps.coverageFrom), lower, upper, openEnded: false
+      });
+    }
+    return older;
+  }
+
   // Phase changes use close times (seconds), never the back-plotted Daily pivot.
   function buildSpotZones(source, fractals, candles, gaps, nowMs = Date.now(), symbol = 'BTCUSDT') {
     if (!['BTCUSDT', 'ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || [source, fractals].some(input => input?.symbol !== symbol || input.venue !== 'Binance Spot') ||
@@ -130,8 +152,10 @@
         const origin = level.originTime ?? pivot;
         if (origin < active.at - HOUR && (level.originTime != null || pivot + 24 * HOUR <= active.at - HOUR)) continue;
         // A partial pivot day cannot prove whether its extreme came before the kick.
-        phase = origin >= active.at - HOUR ? 'correction' : undefined;
-        active = undefined;
+        // Keep the kick as a candidate: a later pivot can prove correction in
+        // either case. Do not backfill the interval that remains ambiguous.
+        if (origin < active.at - HOUR) phase = undefined;
+        else { phase = 'correction'; active = undefined; }
       } else {
         active = direction ? event : undefined;
         phase = direction ? 'impulse' : undefined;
@@ -140,7 +164,8 @@
     }
     const zones = [];
     let index = 0;
-    for (const box of gaps.boxes) {
+    const older = olderZoneBoxes(source.geometry, gaps, symbol, from);
+    for (const box of [...older, ...gaps.boxes]) {
       let left = Math.max(from, box.fromTime);
       const right = Math.min(through, box.toTime);
       const project = box.openEnded && through === hour;

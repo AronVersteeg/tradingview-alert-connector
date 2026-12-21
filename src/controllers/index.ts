@@ -1,4 +1,5 @@
 import { liveZonePairs, paperDashboard } from '../services/paperDashboard';
+import { readSpotZoneGeometry } from '../services/spotZoneGeometry';
 import { isOptionalZoneMarket, optionalZoneInstrument } from '../services/paperMarkets';
 import fs from 'fs';
 import path from 'path';
@@ -1017,6 +1018,7 @@ const dashboardTracking = (market: PurpleLineMarket, archivedOnly = false) =>
 
 // Chart shading uses Spot alone. dYdX candles/funding remain required by Retest, never by this visualization.
 type SpotZoneResult = { symbol: string; venue: 'Binance Spot'; from: number; through: number;
+  geometry?: Awaited<ReturnType<typeof readSpotZoneGeometry>>;
   purples: { closedAt: number; direction: string; close: number }[] };
 const spotZoneCache = new Map<SpotZoneMarket, { until: number; result: SpotZoneResult }>();
 const spotZonePending = new Map<SpotZoneMarket, Promise<SpotZoneResult>>();
@@ -1046,7 +1048,9 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
     } catch { /* Leave unknown chart hours unshaded. */ }
     const { from, through, signals } = resolveSpotZoneContext(archive, recent, now);
     const close = expectedClosedThrough(now);
-    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through,
+    const directory = openLiquidityV2CollectorForMarket(market)?.historyDirectory();
+    const geometry = directory ? await readSpotZoneGeometry(market, directory, now).catch(() => undefined) : undefined;
+    const result: SpotZoneResult = { symbol, venue: 'Binance Spot', from, through, geometry,
       purples: signals.map(({ closedAt, direction, close }) => ({ closedAt, direction, close })) };
     spotZoneCache.set(market, { until: through === close ? close + 3_600_000 : Date.now() + 30_000, result });
     return result;
