@@ -14,6 +14,7 @@ export type SpotChartCandle = {
   close: number;
   volume: number;
   quoteVolume: number;
+  takerBuyVolume?: number;
   closed: boolean;
 };
 
@@ -26,8 +27,10 @@ export function parseSpotChartCandles(rows: unknown[], nowMs = Date.now()): Spot
       start <= 0 || start % HOUR_MS !== 0 || start > nowMs || end !== start + HOUR_MS - 1 ||
       Math.min(open, high, low, close) <= 0 || high < Math.max(open, close) ||
       low > Math.min(open, close) || high < low || volume < 0 || quoteVolume < 0) continue;
+    const buy = typeof row[9] === 'number' || (typeof row[9] === 'string' && row[9].trim()) ? Number(row[9]) : NaN;
     candles.set(start, {
       time: start / 1000, closeTime: end, open, high, low, close, volume, quoteVolume,
+      ...(Number.isFinite(buy) && buy >= 0 && buy <= volume ? { takerBuyVolume: buy } : {}),
       closed: end < nowMs
     });
   }

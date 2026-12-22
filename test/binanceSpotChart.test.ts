@@ -13,6 +13,42 @@ const stream = (overrides: any = {}) => ({
     o: '80000.01', h: '81000.99', l: '79000.02', c: '80500.13', v: '12.345678', q: '990000.1234', x: false, ...overrides }
 });
 
+describe('Purple Flex on a closed Binance Spot signal', () => {
+  const candle = { open: 115, high: 200, low: 100, close: 175, closed: true,
+    volume: 100, takerBuyVolume: 52.5, quoteVolume: 14500 };
+  test.each(['long', 'short'])('uses directional thresholds without ATR for %s', direction => {
+    const check = (buy: number, vwap: number, open = 115) => browserData.purpleFlex({
+      ...candle, open: direction === 'long' ? open : 300 - open, close: direction === 'long' ? 175 : 125,
+      takerBuyVolume: direction === 'long' ? buy : 100 - buy,
+      quoteVolume: 100 * (direction === 'long' ? vwap : 300 - vwap)
+    }, direction);
+    expect(check(52.5, 145)).toBe(true);
+    expect(check(51, 160)).toBe(true);
+    expect(check(51, 159.99)).toBe(false);
+    expect(check(50, 180)).toBe(false);
+    expect(check(49, 180)).toBe(false);
+    expect(check(70, 144.99)).toBe(false);
+    expect(check(70, 180, 115.01)).toBe(false);
+  });
+
+  test('reads base taker buys from REST index 9 and websocket V, never quote taker buys', () => {
+    const [bar] = parseSpotChartCandles([[...row(), 100, '7.25', '580000']], start + hour);
+    expect(bar.takerBuyVolume).toBe(7.25);
+    expect(browserData.streamCandle(stream({ V: '7.25', Q: '580000', x: true })).takerBuyVolume).toBe(7.25);
+    for (const invalid of [undefined, null, '', 'bad', -1, 13]) {
+      expect(parseSpotChartCandles([[...row(), 100, invalid]], start + hour)[0].takerBuyVolume).toBeUndefined();
+      expect(browserData.streamCandle(stream({ V: invalid })).takerBuyVolume).toBeUndefined();
+    }
+  });
+
+  test('does not infer Flex from an open candle or incomplete Spot flow', () => {
+    for (const delta of [{ closed: false }, { volume: 0 }, { high: 100 }, { quoteVolume: 9000 },
+      { takerBuyVolume: null }, { takerBuyVolume: undefined }, { takerBuyVolume: 101 }]) {
+      expect(browserData.purpleFlex({ ...candle, ...delta }, 'long')).toBeNull();
+    }
+  });
+});
+
 describe('read-only BTCUSDT Spot chart data', () => {
   beforeEach(() => (binanceGet as jest.Mock).mockReset());
 

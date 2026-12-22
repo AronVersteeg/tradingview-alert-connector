@@ -64,11 +64,12 @@
   let yellowLayer, yellowMarkers = [], yellowInputs;
   const greenRetestLines = { mode: 'green', label: 'Green', toggle: 'spotChartGapIntrusions', status: 'spotChartGreenReplayStatus', color: gapBoxes.GAP_COLOR };
   const purpleRetestLines = { mode: 'purple', label: intrusionLabel, toggle: 'spotChartIntrusionDailyBreaks', status: 'spotChartIntrusionDailyStatus' };
+  const purpleFlexLines = { mode: 'purple-flex', label: 'Purple Flex', toggle: 'spotChartPurpleFlex', status: 'spotChartPurpleFlexStatus', color: '#376cce', width: 2 };
   const retestLineOverlays = [
     greenRetestLines, purpleRetestLines,
     { mode: 'atr', label: 'ATR', toggle: 'spotChartAtr', status: 'spotChartAtrStatus', color: '#238554', width: 3 },
     { mode: 'atr-purple', label: 'ATR Purple', toggle: 'spotChartAtrPurple', status: 'spotChartAtrPurpleStatus', color: '#f18ebc', width: 2 },
-    { mode: 'atr-purple-plus', label: 'ATR Purple +', toggle: 'spotChartAtrPurplePlus', status: 'spotChartAtrPurplePlusStatus', color: '#376cce', width: 2 }
+    purpleFlexLines
   ];
   let retestTimeLabels;
   let retestCandleCloses = new Map();
@@ -485,7 +486,7 @@
       if (!byId(overlay.toggle).checked) continue;
       for (const marker of overlay.markers || []) {
         const previous = byTime.get(marker.time);
-        const purple = overlay.mode === 'purple' || overlay.mode === 'atr-purple';
+        const purple = overlay.mode === 'purple' || overlay.mode === 'atr-purple' || overlay === purpleFlexLines;
         const cells = purple ? gapWeeklyBreaks.purpleCloseTimeframes(marker, retestCandleCloses) : previous?.cells;
         byTime.set(marker.time, { time: marker.time, color: overlay.layer.color, cells });
       }
@@ -495,7 +496,16 @@
 
   function projectRetestMarkers(overlay) {
     if (!overlay.spotMarkers) return;
-    const markers = overlay.spotMarkers.filter(marker => retestCandleCloses.get(marker.time) === marker.close);
+    let missingFlow = 0, index = 0;
+    const markers = overlay.spotMarkers.filter(marker => {
+      if (retestCandleCloses.get(marker.time) !== marker.close) return false;
+      if (overlay !== purpleFlexLines) return true;
+      // Both histories are sorted; project on the signal candle, not the next entry hour.
+      while (index < candles.length && candles[index].time < marker.time) index++;
+      const pass = data.purpleFlex(candles[index], marker.direction);
+      if (pass === null) missingFlow++;
+      return pass === true;
+    });
     overlay.markers = markers;
     const losses = markers.filter(marker => marker.loss), pending = markers.filter(marker => marker.pending);
     overlay.layer.setOmittedLineTimes(new Set(losses.map(marker => marker.time)));
@@ -512,17 +522,23 @@
       const status = byId(overlay.status);
       status.textContent = `${overlay.label}: ${markers.length - pending.length} | t/m ${dateText(through / 1000, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` +
         (pending.length ? ' | Signaal wacht op dYdX-uur' : '') + (overlay.tracking?.issue ? ' | Onvolledige dekking' : '');
-      status.dataset.stale = String(through < Math.floor(Date.now() / 3_600_000) * 3_600_000 || Boolean(overlay.tracking?.issue));
+      if (missingFlow) status.textContent += ` | Spot-volume ontbreekt: ${missingFlow}`;
+      status.dataset.stale = String(missingFlow > 0 || through < Math.floor(Date.now() / 3_600_000) * 3_600_000 || Boolean(overlay.tracking?.issue));
     }
   }
 
-  async function refreshRetestMarkers(overlay) {
-    if (!active || !initialData || destroyed || !overlay.lossLayer || !byId(overlay.toggle).checked ||
+  // Flex shares the Purple retest fetch, but has its own visibility and no ATR gate.
+  const markerSource = overlay => overlay === purpleFlexLines ? purpleRetestLines : overlay;
+  const markerConsumers = source => source === purpleRetestLines ? [source, purpleFlexLines] : [source];
+  const markersNeeded = source => markerConsumers(source).some(item => byId(item.toggle).checked);
+
+  async function refreshRetestMarkers(requested) {
+    const overlay = markerSource(requested);
+    if (!active || !initialData || destroyed || !overlay.lossLayer || !markersNeeded(overlay) ||
         overlay.controller || Date.now() < overlay.retryAt || overlay.through >= Math.floor(Date.now() / 3_600_000) * 3_600_000) return;
     const controller = new AbortController();
     overlay.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 15_000);
-    const status = byId(overlay.status);
     try {
       const query = new URLSearchParams({ market, strategy: overlay.mode, view: 'trade-markers', ...retestSizing });
       const response = await fetch(`/open-liquidity/v2/green-retest?${query}`, { signal: controller.signal, cache: 'no-store' });
@@ -538,22 +554,26 @@
             (i > 0 && result.markers[i - 1].time >= marker.time) || !Number.isFinite(marker.close) || marker.close <= 0 ||
             !['long', 'short'].includes(marker.direction) || typeof marker.loss !== 'boolean')) throw new Error('Invalid retest markers');
       if (!destroyed && !controller.signal.aborted) {
-        overlay.through = result.through;
-        overlay.verifiedThrough = through;
-        overlay.spotMarkers = result.markers;
-        overlay.tracking = result.tracking;
-        projectRetestMarkers(overlay);
+        for (const layer of markerConsumers(overlay)) {
+          layer.through = result.through;
+          layer.verifiedThrough = through;
+          layer.spotMarkers = result.markers;
+          layer.tracking = result.tracking;
+          projectRetestMarkers(layer);
+        }
       }
     } catch {
-      if (!destroyed && active && byId(overlay.toggle).checked) {
-        if (!overlay.markers) status.textContent = `${overlay.label}: data nog niet beschikbaar`;
+      for (const layer of markerConsumers(overlay)) {
+        if (destroyed || !active || !byId(layer.toggle).checked) continue;
+        const status = byId(layer.status);
+        if (!layer.markers) status.textContent = `${layer.label}: data nog niet beschikbaar`;
         status.dataset.stale = 'true';
       }
     } finally {
       clearTimeout(timeout);
       overlay.controller = undefined;
-      overlay.retryAt = active && byId(overlay.toggle).checked && !controller.signal.aborted ? Date.now() + 60_000 : 0;
-      if (controller.signal.aborted && active && !destroyed && byId(overlay.toggle).checked) setTimeout(() => refreshRetestMarkers(overlay), 500);
+      overlay.retryAt = active && markersNeeded(overlay) && !controller.signal.aborted ? Date.now() + 60_000 : 0;
+      if (controller.signal.aborted && active && !destroyed && markersNeeded(overlay)) setTimeout(() => refreshRetestMarkers(overlay), 500);
     }
   }
   window.addEventListener('spot-retest:sizing', event => {
@@ -1050,7 +1070,8 @@
       void refreshRetestMarkers(overlay);
       if (overlay === purpleRetestLines) updatePurpleAnnotations();
     } else {
-      overlay.controller?.abort();
+      const source = markerSource(overlay);
+      if (!markersNeeded(source)) source.controller?.abort();
       if (overlay === purpleRetestLines) { deltaController?.abort(); pocController?.abort(); }
     }
   });
