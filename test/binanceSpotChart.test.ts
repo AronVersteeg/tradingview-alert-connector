@@ -1,5 +1,6 @@
 import { BinanceSpotChartFeed, parseSpotChartCandles } from '../src/services/binanceSpotChart';
 import { binanceGet } from '../src/services/binanceHttp';
+import { purpleFlex } from '../src/research/purpleFlex';
 const browserData = require('../public/btc-spot-chart/data.js');
 
 jest.mock('../src/services/binanceHttp', () => ({ binanceGet: jest.fn() }));
@@ -17,7 +18,7 @@ describe('Purple Flex on a closed Binance Spot signal', () => {
   const candle = { open: 115, high: 200, low: 100, close: 175, closed: true,
     volume: 100, takerBuyVolume: 52.5, quoteVolume: 14500 };
   test.each(['long', 'short'])('uses directional thresholds without ATR for %s', direction => {
-    const check = (buy: number, vwap: number, open = 115) => browserData.purpleFlex({
+    const check = (buy: number, vwap: number, open = 115) => purpleFlex({
       ...candle, open: direction === 'long' ? open : 300 - open, close: direction === 'long' ? 175 : 125,
       takerBuyVolume: direction === 'long' ? buy : 100 - buy,
       quoteVolume: 100 * (direction === 'long' ? vwap : 300 - vwap)
@@ -44,7 +45,7 @@ describe('Purple Flex on a closed Binance Spot signal', () => {
   test('does not infer Flex from an open candle or incomplete Spot flow', () => {
     for (const delta of [{ closed: false }, { volume: 0 }, { high: 100 }, { quoteVolume: 9000 },
       { takerBuyVolume: null }, { takerBuyVolume: undefined }, { takerBuyVolume: 101 }]) {
-      expect(browserData.purpleFlex({ ...candle, ...delta }, 'long')).toBeNull();
+      expect(purpleFlex({ ...candle, ...delta }, 'long')).toBeNull();
     }
   });
 });

@@ -7,6 +7,7 @@ import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, extendRetes
 import { filterGreenContinuation } from '../services/greenContinuationRule';
 import { readTrackingArchive, type TrackingArchive } from './retestTrackingArchive';
 import { readRetestFunding } from './retestCosts';
+import { purpleFlexSeries } from './purpleFlex';
 
 const HOUR = 3_600_000;
 const modes = ['green', 'purple', 'atr', 'atr-purple'] as const;
@@ -101,6 +102,13 @@ export async function readTrackingReplay(market: PurpleLineMarket, loadPayload: 
 }
 
 export const expectedClosedThrough = (now = Date.now()) => Math.floor(now / HOUR) * HOUR;
+
+// Filter before position occupancy, sizing and trailing. Never mutate the shared Purple replay.
+export async function buildPurpleFlexRetest(source: TrackingReplay, sizing?: RetestPolicy) {
+  const purple = await purpleFlexSeries(source.series.purple);
+  const replay = buildTrackedSingleRetest({ ...source, series: { ...source.series, purple } }, 'purple', sizing);
+  return { ...replay, result: { ...replay.result, strategy: 'purple-flex' as const } };
+}
 
 export function buildTrackedSingleRetest(source: TrackingReplay, mode: RetestMode | 'atr-purple-plus', sizing?: RetestPolicy) {
   const { series, tracking, tail } = source;

@@ -42,10 +42,11 @@ function init(market) {
   let liveSignals, executionMessage = '';
   const defaultSizing = () => sizing.value === 'risk-and-collateral' && !percentBudget() &&
     !testRisk.value.trim() && !sizingEquity.value.trim();
-  const canCompare = () => list?.standard && defaultSizing();
+  const canCompare = () => list?.standard && list.strategy !== 'purple-flex' && defaultSizing();
   const resultYear = trade => trade.status === 'CLOSED' && Number.isFinite(trade.closedAt) ? exitYear.format(trade.closedAt) : '';
   let strategy = 'green', listRequest = 0;
   const strategies = { green: { name: 'Green', color: '#68e2a6' }, purple: { name: 'Purple', color: '#d5a4fa' },
+    'purple-flex': { name: 'Purple Flex', color: '#81a9fa' },
     atr: { name: 'ATR', color: '#238554' }, 'atr-purple': { name: 'ATR Purple', color: '#f18ebc' },
     'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' }, zone: { name: 'Zone', color: '#81caf0' } };
   const comboPresets = {
@@ -113,7 +114,7 @@ function init(market) {
     if (usesModes(selectedStrategy)) {
       modes = id && list ? list.modes : combo.value.split(',').map(mode => mode.trim().toLowerCase());
       const valid = modes.length >= (selectedStrategy === 'zone' ? 1 : 2) && new Set(modes).size === modes.length &&
-        modes.every(mode => !usesModes(mode) && Object.hasOwn(strategies, mode)) &&
+        modes.every(mode => !usesModes(mode) && mode !== 'purple-flex' && Object.hasOwn(strategies, mode)) &&
         (!modes.includes('atr-purple-plus') || modes.includes('atr-purple'));
       if (!id) combo.setAttribute('aria-invalid', String(!valid));
       if (!valid) throw new Error(selectedStrategy === 'zone' ? 'Gebruik één of meer verschillende impulsmodi. ATR Purple+ vereist ook ATR Purple.' : 'Gebruik minimaal twee verschillende modi. ATR Purple+ vereist ook ATR Purple.');
@@ -337,7 +338,7 @@ function init(market) {
   // Private checks only decorate the picker and its separate execution panel.
   // Never rebuild the simulation, chart or filter selection on a private refresh.
   function showExecutionComparison() {
-    comparison.hidden = zoneOnly || !list;
+    comparison.hidden = zoneOnly || !list || list.strategy === 'purple-flex';
     loadExecution.hidden = !canCompare();
     el('Actual').hidden = true;
     el('Actual').textContent = '';

@@ -19,7 +19,7 @@ import {
 import { loadRetestMarketTerms, parseRetestSizingQuery, retestSizing } from '../research/retestSizing';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '../research/retestCosts';
 import { greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
-import { buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } from '../research/retestTracking';
+import { buildPurpleFlexRetest, buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } from '../research/retestTracking';
 import { resolveSpotZoneContext } from '../research/spotZoneContext';
 import { readRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
@@ -1005,7 +1005,7 @@ router.get('/open-liquidity/v2/liquidity-timelapse', async (req, res) => {
   }
 });
 
-type TrackedRetest = ReturnType<typeof buildTrackedSingleRetest>;
+type TrackedRetest = ReturnType<typeof buildTrackedSingleRetest> | Awaited<ReturnType<typeof buildPurpleFlexRetest>>;
 type GreenRetestCache = { expires: number; retryAt: number; data?: TrackedRetest; pending?: Promise<TrackedRetest> };
 const greenRetestCaches = new Map<string, GreenRetestCache>();
 const sizingRetestCaches = new Map<string, GreenRetestCache>();
@@ -1111,7 +1111,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
   }
   const market = rawMarket.toUpperCase() as PurpleLineMarket;
   const strategy = legacyBtc ? 'green' : req.query.strategy ?? 'green';
-  if (strategy !== 'green' && strategy !== 'purple' && strategy !== 'atr' && strategy !== 'atr-purple' && strategy !== 'atr-purple-plus') {
+  if (strategy !== 'green' && strategy !== 'purple' && strategy !== 'purple-flex' && strategy !== 'atr' && strategy !== 'atr-purple' && strategy !== 'atr-purple-plus') {
     return res.status(400).send({ error: 'Invalid retest strategy.' });
   }
   const mode = strategy;
@@ -1161,7 +1161,9 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
     if (!cache.data || cache.expires <= now) {
       if (now < cache.retryAt) throw new Error('Replay source cooling down.');
       cache.pending ??= (async () => {
-        return buildTrackedSingleRetest(await dashboardTracking(market, window === 'archive'), mode, sizing?.policy);
+        const source = await dashboardTracking(market, window === 'archive');
+        return mode === 'purple-flex' ? buildPurpleFlexRetest(source, sizing?.policy)
+          : buildTrackedSingleRetest(source, mode, sizing?.policy);
       })().then(data => {
         cache.expires = Date.now() + 60_000;
         cache.data = data;
@@ -1182,7 +1184,7 @@ router.get(['/open-liquidity/v2/green-retest', '/open-liquidity/v2/btc-green-ret
       through: coverage.through, incompleteAt: coverage.incompleteAt, symbol: PURPLE_LINE_SETUPS[market].symbol, tracking,
       venue: 'Binance Spot', interval: '1h', markers: [...spotMarkers.map(marker => ({ ...marker, loss: losses.has(marker.time) })),
         ...awaiting.map(({ time, closedAt, direction, close, dailyLevels }) => ({ time, closedAt, direction, close,
-          ...((mode === 'purple' || mode === 'atr-purple') && dailyLevels?.length ? { dailyLevels } : {}), loss: false, pending: true }))] });
+          ...((mode === 'purple' || mode === 'atr-purple' || mode === 'purple-flex') && dailyLevels?.length ? { dailyLevels } : {}), loss: false, pending: true }))] });
     if (view === 'markers' || view === 'loss-markers') return res.send({ market, strategy: mode,
       from: coverage.from, through: coverage.through, historyCoverage: coverage.historyCoverage,
       lossTimes: [...losses], ...(view === 'markers' && { markers: atrMarkers ?? [] }) });

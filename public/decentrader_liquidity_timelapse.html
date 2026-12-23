@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Decentrader BTC Liquidity Timelapse</title>
-  <link rel="stylesheet" href="/assets/btc-spot-chart/chart.css?v=purple-flex-1">
+  <link rel="stylesheet" href="/assets/btc-spot-chart/chart.css?v=purple-flex-2">
   <style>
     :root {
       color-scheme: dark;
@@ -1609,6 +1609,7 @@
         <fieldset id="btcReplayStrategy" class="btc-replay-strategy" aria-label="Reteststrategie">
           <label><input type="radio" name="retest-strategy" value="green" checked><span>Green</span></label>
           <label><input type="radio" name="retest-strategy" value="purple"><span>Purple</span></label>
+          <label><input type="radio" name="retest-strategy" value="purple-flex"><span>Purple Flex</span></label>
           <label><input type="radio" name="retest-strategy" value="atr"><span>ATR</span></label>
           <label><input type="radio" name="retest-strategy" value="atr-purple"><span>ATR Purple</span></label>
           <label><input type="radio" name="retest-strategy" value="atr-purple-plus"><span>ATR Purple +</span></label>
@@ -1866,7 +1867,7 @@
   </main>
 
   <script src="data/decentrader_btc_liquidity_timelapse_data.js"></script>
-  <script defer src="/assets/btc-spot-chart/data.js?v=purple-flex-1"></script>
+  <script defer src="/assets/btc-spot-chart/data.js?v=purple-flex-2"></script>
   <script defer src="/assets/btc-spot-chart/fractals.js"></script>
   <script defer src="/assets/btc-spot-chart/hourly-fractal-boxes.js"></script>
   <script defer src="/assets/btc-spot-chart/order-blocks.js"></script>
@@ -1878,8 +1879,8 @@
   <script defer src="/assets/btc-spot-chart/manual-levels.js"></script>
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
-  <script defer src="/assets/btc-spot-chart/chart.js?v=purple-flex-1"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=separate-1"></script>
+  <script defer src="/assets/btc-spot-chart/chart.js?v=purple-flex-2"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=purple-flex-2"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');
