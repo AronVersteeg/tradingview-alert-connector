@@ -4,7 +4,7 @@ import { dydxPositionIdentity, type AtrPurpleParent, type DydxPositionIdentity }
 import { retestExecutionPositions } from './dydx_v4/btcTradeReplay';
 
 const HOUR = 3_600_000;
-const setups = new Set(['green-line', 'purple-green-trail', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line']);
+const setups = new Set(['green-line', 'purple-green-trail', 'purple-flex-line', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line']);
 type Signal = { signalAt: number; closedAt: number; direction: 'long' | 'short'; setup: string;
   ambiguous?: boolean; identity?: DydxPositionIdentity };
 

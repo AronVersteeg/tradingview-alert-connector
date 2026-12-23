@@ -2,6 +2,7 @@ import { binanceSpotChartFeed, ethSpotChartFeed, injSpotChartFeed, solSpotChartF
 import { BtcPurpleTrailSignal, GreenLineSignal, evaluatePurpleLineSignal, readSpotDailyFractals } from './ethGapDailyEntry';
 import { PurpleLineMarket, purpleLineSetupForMarket } from './purpleLineSetup';
 import { hasGreenContinuation } from '../research/greenContinuation';
+import { purpleFlex } from './purpleFlex';
 
 const { timelineFromPayload } = require('../../public/btc-spot-chart/gap-boxes.js');
 const { compactIntrusionHistory, buildGapIntrusionMarkers } = require('../../public/btc-spot-chart/intrusion-daily-breakouts.js');
@@ -98,6 +99,24 @@ export async function readPurpleGapBreakSignal(market: PurpleLineMarket, payload
   }
   const purple = evaluatePurpleLineSignal(market, payload, intrusions, page, daily, now, timeline) as Omit<BtcPurpleTrailSignal, 'setup'> | undefined;
   return purple ? { ...purple, setup: 'purple-green-trail' } : undefined;
+}
+
+// Reuse the Purple reader's cached Spot page. A restored zone snapshot proves the
+// break, not the flow: check the exact closed bar again on every eligible retry.
+export async function passesCorrectionFlex(market: PurpleLineMarket, signal: BtcPurpleTrailSignal, payload: any, close: number) {
+  const config = purpleLineSetupForMarket(market);
+  const page = await feeds[market].page();
+  const bar = page.candles.find(c => c.time === signal.time);
+  const frame = payload.frames?.at(-1);
+  if (!config || page.symbol !== config.symbol || page.venue !== 'Binance Spot' || page.interval !== '1h' ||
+      close !== signal.closedAt * 1000 || signal.time + HOUR !== signal.closedAt || close > Date.now() ||
+      frame?.startedAtMs !== signal.time * 1000 || !bar?.closed || bar.closeTime !== close - 1 ||
+      bar.close !== signal.close || !(['open', 'high', 'low', 'close'] as const).every(k => bar[k] === Number(frame[k]))) {
+    throw new Error(market + ' Purple Flex awaits the matching closed Binance Spot hour.');
+  }
+  const passes = purpleFlex(bar, signal.direction);
+  if (passes === null) throw new Error(market + ' Purple Flex awaits verified Binance Spot volume.');
+  return passes;
 }
 
 export async function readBtcPurpleTrailSignal(payload: any, intrusions: any[]): Promise<BtcPurpleTrailSignal | undefined> {

@@ -31,10 +31,10 @@ export const PURPLE_LINE_SETUPS = {
 export type PurpleLineMarket = keyof typeof PURPLE_LINE_SETUPS;
 const AUTOMATIC_SETUPS = { green: 'green-line', atr: 'atr-line', purple: 'purple-green-trail',
   'atr-purple': 'atr-purple-line', 'atr-purple-plus': 'atr-purple-plus-line' } as const;
-export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS];
+export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS] | 'purple-flex-line';
 
-// ATR-qualified Purple gets its specific label; ordinary Purple is the fallback.
-const CORRECTION_START_SETUPS = ['atr-purple-line', 'purple-green-trail'] as const;
+// Correction only: never fall back to an impulse mode on the boundary candle.
+const CORRECTION_START_SETUPS = ['purple-flex-line'] as const;
 export function isCorrectionStartSetup(setup: SpotEntrySetup): boolean {
   return CORRECTION_START_SETUPS.some(candidate => candidate === setup);
 }
@@ -51,10 +51,11 @@ export function spotEntrySetup(market: string): SpotEntrySetup {
 }
 
 export const spotSetupUsesPurple = (setup: SpotEntrySetup) => setup === 'purple-green-trail' ||
-  setup === 'atr-purple-line' || setup === 'atr-purple-plus-line';
+  setup === 'atr-purple-line' || setup === 'atr-purple-plus-line' || setup === 'purple-flex-line';
 export const spotSetupUsesAtr = (setup: SpotEntrySetup) => setup === 'atr-line' || setup === 'atr-purple-line';
 export const spotSetupLabel = (setup: SpotEntrySetup) => ({ 'green-line': 'Green', 'atr-line': 'ATR',
-  'purple-green-trail': 'Purple', 'atr-purple-line': 'ATR Purple', 'atr-purple-plus-line': 'ATR Purple+' }[setup]);
+  'purple-green-trail': 'Purple', 'purple-flex-line': 'Purple Flex',
+  'atr-purple-line': 'ATR Purple', 'atr-purple-plus-line': 'ATR Purple+' }[setup]);
 
 export function purpleLineSetupForMarket(market: string) {
   return Object.prototype.hasOwnProperty.call(PURPLE_LINE_SETUPS, market)

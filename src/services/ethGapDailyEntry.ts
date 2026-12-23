@@ -27,9 +27,10 @@ export type BtcPurpleTrailSignal = PurpleLineSignal & { setup: 'purple-green-tra
 export type AtrLineSignal = Omit<GreenLineSignal, 'setup'> & { setup: 'atr-line'; atr: AtrEntryReading };
 export type AtrPurpleLineSignal = Omit<BtcPurpleTrailSignal, 'setup'> & { setup: 'atr-purple-line'; atr: AtrEntryReading };
 export type AtrPurplePlusSignal = Omit<BtcPurpleTrailSignal, 'setup'> & { setup: 'atr-purple-plus-line'; atr: AtrEntryReading };
-export type SpotEntrySignal = PurpleLineSignal | GreenLineSignal | BtcPurpleTrailSignal | AtrLineSignal | AtrPurpleLineSignal | AtrPurplePlusSignal;
+export type PurpleFlexSignal = Omit<BtcPurpleTrailSignal, 'setup'> & { setup: 'purple-flex-line' };
+export type SpotEntrySignal = PurpleLineSignal | GreenLineSignal | BtcPurpleTrailSignal | AtrLineSignal | AtrPurpleLineSignal | AtrPurplePlusSignal | PurpleFlexSignal;
 
-export function isBtcPurpleTrailSignal(signal: SpotEntrySignal): signal is BtcPurpleTrailSignal | AtrPurpleLineSignal | AtrPurplePlusSignal {
+export function isBtcPurpleTrailSignal(signal: SpotEntrySignal): signal is BtcPurpleTrailSignal | AtrPurpleLineSignal | AtrPurplePlusSignal | PurpleFlexSignal {
   return 'setup' in signal && spotSetupUsesPurple(signal.setup);
 }
 

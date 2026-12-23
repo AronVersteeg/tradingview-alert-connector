@@ -188,6 +188,18 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
       });
       expect(candleRead).toHaveBeenCalledTimes(1);
       expect(dailyRead).toHaveBeenCalledWith(market, false, 'Binance Spot');
+      const current = await read(x.payload, x.intrusions);
+      Object.assign(x.page.candles[1], direction === 'long' ? { quoteVolume: 114, takerBuyVolume: .6 }
+        : { quoteVolume: 86, takerBuyVolume: .4 });
+      const check = () => green.passesCorrectionFlex(market, current!, x.payload, closeAt);
+      await expect(check()).resolves.toBe(true);
+      candleRead.mockResolvedValueOnce({ ...x.page, symbol: 'WRONG' });
+      await expect(check()).rejects.toThrow('matching closed');
+      for (const change of [{ closed: false }, { closeTime: closeAt }, { time: current!.time - 3600 },
+        { high: 200 }, { volume: 0 }, { takerBuyVolume: null }]) {
+        candleRead.mockResolvedValueOnce({ ...x.page, candles: [{ ...x.page.candles[1], ...change }] });
+        await expect(check()).rejects.toThrow('Purple Flex');
+      }
       await expect(read(x.payload, [{ ...x.intrusions[0], direction: 'mixed' }])).resolves.toBeUndefined();
       x.daily.records[0].priceExact = direction === 'long' ? '126' : '74';
       await expect(read(x.payload, x.intrusions)).resolves.toBeUndefined();
@@ -389,16 +401,18 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     });
     const state = () => ({ gapDailyEntry: { activatedAt: iso(closeAt - HOUR) } });
 
-    if (asset === 'IMX') {
+    if (asset !== 'SOL' && asset !== 'INJ') {
       test.each([
-        ['correction', 1.99, 'purple-green-trail'],
-        ['correction', 2, 'atr-purple-line'],
+        ['correction', 1.99, 'purple-flex-line'],
+        ['correction', 2, 'purple-flex-line'],
+        ['rejected', 2, null],
+        ['retry', 2, 'purple-flex-line'],
         ['impulse', 2, 'green-line'],
         ['unknown', 2, null],
         ['off', 2, null]
-      ] as const)('IMX Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
-        process.env.IMX_ENTRY_MODE = phase === 'off' ? 'off' : 'green';
-        process.env.SPOT_ZONE_FILTER_MARKETS = 'IMX-USD';
+      ] as const)('Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
+        process.env[asset + '_ENTRY_MODE'] = phase === 'off' ? 'off' : 'green';
+        process.env.SPOT_ZONE_FILTER_MARKETS = market;
         process.env.SPOT_ZONE_CORRECTION_START_ENABLED = 'true';
         const zone = jest.spyOn(SpotZoneSwitch.prototype, 'advance');
         const purple = jest.spyOn(green, 'readPurpleGapBreakSignal');
@@ -406,10 +420,16 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
           ...signal(), setup: 'purple-green-trail', gap: { lower: 85, upper: 115, candleTime: signal().time - 3600 }
         };
         if (phase === 'unknown' || phase === 'off') zone.mockRejectedValue(new Error('Unverified phase'));
-        else zone.mockResolvedValue({ before: phase, phase: 'impulse', purple: current } as any);
+        else zone.mockResolvedValue({ before: phase === 'impulse' ? phase : 'correction', phase: 'impulse', purple: current } as any);
         const greenRead = jest.spyOn(green, 'readGreenLineSignal').mockResolvedValue(greenSignal());
         jest.spyOn(monitor, 'latestSpotIntrusions').mockReturnValue([{}]);
-        const { payload } = inputs();
+        const { payload, page } = inputs();
+        const feed = { BTC: binanceSpotChartFeed, ETH: ethSpotChartFeed, ZEC: zecSpotChartFeed,
+          WLD: wldSpotChartFeed, IMX: imxSpotChartFeed, CRV: crvSpotChartFeed, ARB: arbSpotChartFeed }[asset];
+        const bar = page.candles[1];
+        Object.assign(bar, { quoteVolume: 114, takerBuyVolume: phase === 'rejected' ? .4 : .6 });
+        const read = jest.spyOn(feed, 'page').mockResolvedValue(page);
+        if (phase === 'retry') read.mockResolvedValueOnce({ ...page, candles: [{ ...bar, takerBuyVolume: undefined }] });
         payload.frames = [...Array.from({ length: 14 }, (_, i) => ({ ...payload.frames[0], startedAtMs: closeAt - (16 - i) * HOUR,
           high: 121, low: 120, close: 120 })),
           ...payload.frames.map((frame, i) => i === 0 ? { ...frame, high: 121, low: 120, close: 120 } : frame)];
@@ -424,9 +444,25 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
           position = { market, size: .4, entryPrice: 120 };
         });
         const managed: any = state();
+        if (phase === 'retry') {
+          const pending: any = {};
+          await monitor.checkGapDailyEntry(managed, payload, pending);
+          expect(pending.gapDailyEntryPending).toBe(true);
+          expect(orders.placeOrder).not.toHaveBeenCalled();
+          expect(managed.gapDailyEntry.handledCandle).toBeUndefined();
+        }
         await monitor.checkGapDailyEntry(managed, payload, {});
         if (phase !== 'off') expect(zone).toHaveBeenCalledWith(closeAt, payload, [{}]);
         else expect(zone).not.toHaveBeenCalled();
+        if (phase === 'rejected') {
+          expect(managed.gapDailyEntry.decision.outcome).toBe('PURPLE_FLEX_REJECTED');
+          expect(managed.gapDailyEntry.handledCandle).toBe(closeAt);
+          await monitor.checkGapDailyEntry(managed, payload, {});
+          expect(read).toHaveBeenCalledTimes(1);
+        }
+        if (phase !== 'off') expect(monitor.getStatus().gapDailyEntry.zoneEntryPolicy).toMatchObject({
+          correctionStart: ['purple-flex-line'], impulse: ['green-line']
+        });
         expect(purple).not.toHaveBeenCalled();
         expect(greenRead).toHaveBeenCalledTimes(phase === 'impulse' ? 1 : 0);
         expect(orders.placeOrder).toHaveBeenCalledTimes(expected ? 1 : 0);

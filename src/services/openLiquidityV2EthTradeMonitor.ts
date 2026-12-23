@@ -11,7 +11,7 @@ import { SpotZoneSwitch } from './spotZoneSwitch';
 import { spotEntryModeExplicit, spotEntryModeStatus, spotManualEntryEnabled } from './spotEntryMode';
 import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
-import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, readPurpleGapBreakSignal, readGreenLineSignal } from './greenLineEntry';
+import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, passesCorrectionFlex, readPurpleGapBreakSignal, readGreenLineSignal } from './greenLineEntry';
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
 import { PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
@@ -1120,8 +1120,10 @@ export class OpenLiquidityV2EthTradeMonitor {
     this.gapDailyRecoveryActive = true;
     const continuityFile = `${stateFile(this.config)}.entry-lease.json`;
     if (purpleLineSetupForMarket(this.config.market) && (this.gapDailyEnabled() || fs.existsSync(continuityFile))) {
+      const policy = spotEntrySetups(this.config.market).join(',') +
+        (spotZoneCorrectionStartEnabled(this.config.market) ? '|correction:purple-flex-line' : '');
       this.entryContinuity = new PurpleLineContinuity(this.config.market as PurpleLineMarket, continuityFile,
-        () => this.gapDailyEnabled() && this.enabled() && this.autoTradeEnabled(), spotEntrySetups(this.config.market).join(','));
+        () => this.gapDailyEnabled() && this.enabled() && this.autoTradeEnabled(), policy);
       this.entryContinuity.start();
     }
     const begin = () => {
@@ -1682,6 +1684,15 @@ export class OpenLiquidityV2EthTradeMonitor {
             rejection = { outcome: 'SPOT_ZONE_CORRECTION', reason: market + ' correction: entry requires a Purple signal candle.', setup };
             continue;
           }
+          if (setup === 'purple-flex-line') {
+            if (!('gap' in candidate) || candidate.setup !== 'purple-green-trail') throw new Error('Missing Zone Purple.');
+            if (!await passesCorrectionFlex(market, candidate, payload, close)) {
+              rejection = { outcome: 'PURPLE_FLEX_REJECTED', setup, reason: 'Purple started the impulse but failed Spot Flex.' };
+              break;
+            }
+            signal = { ...candidate, setup };
+            break;
+          }
           const plus = setup === 'atr-purple-plus-line';
           if (!plus && !spotSetupUsesAtr(setup)) { signal = candidate; break; }
           const parent = entry.atrPurpleParent;
@@ -1737,14 +1748,14 @@ export class OpenLiquidityV2EthTradeMonitor {
           }
           break;
         } catch (error) {
-          // Do not downgrade a correction-start label while the ATR candle is unverified.
+          // A missing Flex reading must never fall through to a different setup.
           if (decisionZone === 'correction') throw error;
           retryError ??= error;
         }
       }
       if (!signal) {
         if (retryError) throw retryError;
-        if (rejection?.outcome === 'ATR_BELOW_THRESHOLD') {
+        if (rejection?.outcome === 'ATR_BELOW_THRESHOLD' || rejection?.outcome === 'PURPLE_FLEX_REJECTED') {
           entry.handledCandle = close;
         }
         entry.decision = result.gapDailyEntry = { ...rejection, candleClosedAt: new Date(close).toISOString() };

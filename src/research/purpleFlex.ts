@@ -1,34 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BinanceSpotChartFeed, type SpotChartCandle } from '../services/binanceSpotChart';
+import { BinanceSpotChartFeed } from '../services/binanceSpotChart';
+import { purpleFlex, type Flow } from '../services/purpleFlex';
+export { purpleFlex } from '../services/purpleFlex';
 import { PURPLE_LINE_SETUPS } from '../services/purpleLineSetup';
 import type { RetestSeries } from './greenRetestHistory';
 
 const HOUR = 3_600_000;
-type Flow = Omit<SpotChartCandle, 'time' | 'closeTime' | 'takerBuyVolume'> & { takerBuyVolume?: number | null };
 type SymbolName = BinanceSpotChartFeed['symbol'];
 type Archive = Record<string, number[][]>;
 let archive: Archive | undefined;
 const recent = new Map<SymbolName, Map<number, Flow>>();
-
-// Only test an existing Purple signal. Missing Spot flow is unknown, not zero buying.
-export function purpleFlex(candle: Flow, direction: string) {
-  if (!candle?.closed || !['long', 'short'].includes(direction)) return null;
-  const { high, low, open, close, volume, quoteVolume, takerBuyVolume: buy } = candle;
-  const range = high - low;
-  if (typeof buy !== 'number' || ![high, low, open, close, volume, quoteVolume, buy].every(Number.isFinite) ||
-      low <= 0 || close < low || close > high ||
-      range <= 0 || volume <= 0 || quoteVolume <= 0 || buy < 0 || buy > volume || open < low || open > high) return null;
-  const sign = direction === 'long' ? 1 : -1;
-  const vwap = quoteVolume / volume;
-  const tolerance = 8 * Number.EPSILON * high;
-  if (vwap < low - tolerance || vwap > high + tolerance) return null;
-  const wick = sign === 1 ? open - low : high - open;
-  const shift = sign * (vwap - open);
-  const delta = sign * (2 * buy / volume - 1);
-  return wick <= 0.15 * range + tolerance && shift >= 0.30 * range - tolerance && delta > 0 &&
-    (delta >= 0.05 - Number.EPSILON || shift >= 0.45 * range - tolerance);
-}
 
 function archivedHours(symbol: SymbolName) {
   archive ??= JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../research-data/purple-flex-spot.json'), 'utf8'));

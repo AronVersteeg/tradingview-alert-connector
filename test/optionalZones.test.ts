@@ -8,6 +8,7 @@ import { spotManualEntryEnabled } from '../src/services/spotEntryMode';
 import { spotEntrySetups, PURPLE_LINE_SETUPS } from '../src/services/purpleLineSetup';
 import { spotZoneCorrectionStartEnabled } from '../src/services/btcZoneEntryFilter';
 import { SpotZoneSwitch } from '../src/services/spotZoneSwitch';
+import { dogeSpotChartFeed, pepeSpotChartFeed } from '../src/services/binanceSpotChart';
 import { PurpleLineContinuity } from '../src/services/purpleLineContinuity';
 import { DydxV4Client } from '../src/services/dydx_v4/dydxV4Client';
 import * as gap from '../src/services/decentraderGapMonitor';
@@ -39,7 +40,7 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     frames: Array.from({length:16},(_,i)=>{
       const startedAtMs = close-(16-i)*H;
       return { startedAtMs, t:iso(startedAtMs).slice(0,19).replace('T',' '),
-        high:price(121),low:price(120),open:price(120),close:price(120) };
+        high:price(121),low:price(120),open:price(120),close:price(i===15?121:120) };
     })
   });
   let dir:string, file:string;
@@ -128,6 +129,11 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
       dailyLevels:[{id:'D',type:'HIGH',price:price(119),confirmedAt:iso(at-H*2)}],
       setup:'purple-green-trail',gap:{lower:price(90),upper:price(119),candleTime:(at-2*H)/1000} };
     const correction=['correction','weak','small','restart','terms','noTrail','distance'].includes(scenario);
+    jest.spyOn(doge?dogeSpotChartFeed:pepeSpotChartFeed,'page').mockResolvedValue({
+      symbol,venue:'Binance Spot',interval:'1h',fetchedAt:iso(at),hasMore:false,
+      candles:[{...payload(at).frames[15],time:(at-H)/1000,closeTime:at-1,closed:true,
+        volume:2,quoteVolume:price(241),takerBuyVolume:1.2}]
+    });
     const zone=jest.spyOn(SpotZoneSwitch.prototype,'advance');
     if(scenario==='unknown')zone.mockRejectedValue(new Error('unverified'));
     else zone.mockResolvedValue({before:correction?'correction':'impulse',phase:'impulse',purple:signal} as any);
@@ -164,7 +170,7 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     }
     await monitor.checkGapDailyEntry(state,payload(at),{});
     const expected=['restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
-      scenario==='correction'?'atr-purple-line':scenario==='weak'?'purple-green-trail':
+      correction?'purple-flex-line':
       doge?'green-line':scenario==='loss'?'atr-purple-plus-line':scenario==='impulse'?'atr-purple-line':null;
     if(!expected){ expect(orders.placeOrder).not.toHaveBeenCalled();return; }
     expect(orders.placeOrder).toHaveBeenCalledTimes(1);

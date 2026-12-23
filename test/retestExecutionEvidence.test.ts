@@ -52,7 +52,7 @@ test('private legacy receipts require this account, do not overwrite conflicts o
   } finally { read.mockRestore(); }
 });
 
-test.each(['green-line', 'purple-green-trail', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line'])
+test.each(['green-line', 'purple-green-trail', 'purple-flex-line', 'atr-line', 'atr-purple-line', 'atr-purple-plus-line'])
 ('confirmed %s keeps one private identity after decisions and intent rotate', setup => {
   const state = { intent: { ...checkpoint, signal: { ...signal, setup } }, receipts: [] as RetestReceipt[] };
   rememberRetestEntry(market, state, opened);
