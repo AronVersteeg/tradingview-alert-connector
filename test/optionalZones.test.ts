@@ -139,7 +139,8 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     else zone.mockResolvedValue({before:correction?'correction':'impulse',phase:'impulse',purple:signal} as any);
     jest.spyOn(green,'readGreenLineSignal').mockResolvedValue({...signal,setup:'green-line',edge:price(119)} as any);
     jest.spyOn(monitor,'latestSpotIntrusions').mockImplementation((p:any)=>[{timestamp:p.frames.at(-1).t,direction:'long'}]);
-    const candles=jest.spyOn(gap,'fetchDydxHourlyCandlesForMarket').mockResolvedValue(candleRows(at,['correction','impulse','restart','small'].includes(scenario)) as any);
+    const candles=jest.spyOn(gap,'fetchDydxHourlyCandlesForMarket').mockResolvedValue(candleRows(at,
+      (correction && scenario!=='weak') || scenario==='impulse') as any);
     let position:any;
     const client=dryClient();
     const orders={
@@ -169,8 +170,9 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
       expect(monitor.entryContinuity.snapshot().resumedAfterRestart).toBe(false);
     }
     await monitor.checkGapDailyEntry(state,payload(at),{});
-    const expected=['restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
-      correction?'purple-flex-line':
+    if(scenario==='weak')expect(state.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
+    const expected=['weak','restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
+      correction?'atr-purple-line':
       doge?'green-line':scenario==='loss'?'atr-purple-plus-line':scenario==='impulse'?'atr-purple-line':null;
     if(!expected){ expect(orders.placeOrder).not.toHaveBeenCalled();return; }
     expect(orders.placeOrder).toHaveBeenCalledTimes(1);

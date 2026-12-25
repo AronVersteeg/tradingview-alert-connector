@@ -13,7 +13,7 @@ import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
 import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, passesCorrectionFlex, readPurpleGapBreakSignal, readGreenLineSignal } from './greenLineEntry';
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
-import { PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
+import { CORRECTION_START_SETUPS, PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
 import { rememberRetestEntry, retestSignals, type RetestReceipt } from './retestExecutionEvidence';
 import { atrPurpleParentLostBy, atrPurpleParentMatches, dydxPositionIdentity, noteUnverifiedAtrPurpleCandidate,
@@ -1121,7 +1121,7 @@ export class OpenLiquidityV2EthTradeMonitor {
     const continuityFile = `${stateFile(this.config)}.entry-lease.json`;
     if (purpleLineSetupForMarket(this.config.market) && (this.gapDailyEnabled() || fs.existsSync(continuityFile))) {
       const policy = spotEntrySetups(this.config.market).join(',') +
-        (spotZoneCorrectionStartEnabled(this.config.market) ? '|correction:purple-flex-line' : '');
+        (spotZoneCorrectionStartEnabled(this.config.market) ? '|correction:' + CORRECTION_START_SETUPS.join(',') : '');
       this.entryContinuity = new PurpleLineContinuity(this.config.market as PurpleLineMarket, continuityFile,
         () => this.gapDailyEnabled() && this.enabled() && this.autoTradeEnabled(), policy);
       this.entryContinuity.start();

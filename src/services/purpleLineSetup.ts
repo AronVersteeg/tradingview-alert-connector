@@ -34,7 +34,7 @@ const AUTOMATIC_SETUPS = { green: 'green-line', atr: 'atr-line', purple: 'purple
 export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS] | 'purple-flex-line';
 
 // Correction only: never fall back to an impulse mode on the boundary candle.
-const CORRECTION_START_SETUPS = ['purple-flex-line'] as const;
+export const CORRECTION_START_SETUPS = ['atr-purple-line'] as const;
 export function isCorrectionStartSetup(setup: SpotEntrySetup): boolean {
   return CORRECTION_START_SETUPS.some(candidate => candidate === setup);
 }
