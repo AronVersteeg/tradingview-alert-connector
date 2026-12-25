@@ -1,5 +1,5 @@
 import { atrPurplePlusSignals, buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, readRetestHistory } from '../src/research/greenRetestHistory';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const HOUR = 3_600_000, base = Date.UTC(2026, 9, 1);
 const at = (offset: number) => base + offset * HOUR;
@@ -34,7 +34,7 @@ test('BTC April 22 Long cannot use the March 4 Long loss after the March 27 Shor
     .toEqual([{ closedAt, direction: 'short' }]);
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR Purple + selects from Binance Purple only and keeps the usual trade controls', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR Purple + selects from Binance Purple only and keeps the usual trade controls', market => {
   const purple = readRetestHistory(market, 'purple')!;
   const atrPurple = readRetestHistory(market, 'atr-purple')!;
   const parent = buildGreenRetestWithHistory(atrPurple, undefined, 'atr-purple');

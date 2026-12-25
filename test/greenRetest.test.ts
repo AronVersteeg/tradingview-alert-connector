@@ -1,7 +1,7 @@
 import { greenRetestSignals, retestFractalRows, simulateGreenRetest } from '../src/research/greenRetest';
 import { buildGreenRetestWithHistory, decodeGreenHistory, readGreenHistory, readRetestHistory, type GreenHistoryArchive } from '../src/research/greenRetestHistory';
 import { purpleRetestContext } from '../src/research/purpleRetest';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { PURPLE_LINE_SETUPS, ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const HOUR = 3_600_000;
 const base = Date.UTC(2026, 9, 7, 0);
@@ -150,7 +150,7 @@ describe('Green retest using current gates', () => {
       .toMatchObject({ incompleteAt: at(8), tradeInterruptions: [], trades: [{ status: 'INCOMPLETE' }] });
   });
 
-  test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ships its own usable multi-month archive', market => {
+  test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ships its own usable multi-month archive', market => {
     const history = readGreenHistory(market);
     expect(history?.context.market).toBe(market);
     const replay = buildGreenRetestWithHistory(history, undefined);

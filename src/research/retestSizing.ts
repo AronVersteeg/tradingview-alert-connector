@@ -36,7 +36,7 @@ export function parseRetestSizingQuery(query: Record<string, unknown>): Scenario
 
 export function loadRetestMarketTerms(market: PurpleLineMarket): Promise<MarketTerms> {
   // Match rolling-retest market-terms.json; these are not live order parameters.
-  if (isOptionalZoneMarket(market)) return Promise.resolve({ initialMarginFraction: 0.1,
+  if (isOptionalZoneMarket(market) && market !== 'LINK-USD') return Promise.resolve({ initialMarginFraction: 0.1,
     stepSize: market === 'DOGE-USD' ? 100 : 10000000, observedAt: '2026-12-08T11:09:32.9319167Z' });
   const now = Date.now();
   const cached = marketTermsCache.get(market);

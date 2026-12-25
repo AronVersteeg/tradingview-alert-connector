@@ -134,7 +134,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'LINK' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;

@@ -1,6 +1,6 @@
 import { spotEntryModeStatus } from './spotEntryMode';
 
-export const PURPLE_LINE_SETUPS = {
+export const ARCHIVED_PURPLE_LINE_SETUPS = {
   'BTC-USD': { asset: 'BTC', symbol: 'BTCUSDT', priceStepUsd: 100,
     modelVersion: 'binance-spot-liquidation-cohorts-v2.4', enabledEnv: 'BTC_ENTRY_MODE' },
   'ETH-USD': { asset: 'ETH', symbol: 'ETHUSDT', priceStepUsd: 5,
@@ -26,6 +26,13 @@ export const PURPLE_LINE_SETUPS = {
   'ZEC-USD': { asset: 'ZEC', symbol: 'ZECUSDT', priceStepUsd: 1,
     modelVersion: 'binance-spot-zec-liquidation-cohorts-v2.1',
     enabledEnv: 'OPEN_LIQUIDITY_V2_ZEC_GAP_DAILY_ENTRY_ENABLED' }
+} as const;
+
+// LINK starts from verified recent Spot history only; no bundled Retest baseline.
+export const PURPLE_LINE_SETUPS = {
+  ...ARCHIVED_PURPLE_LINE_SETUPS,
+  'LINK-USD': { asset: 'LINK', symbol: 'LINKUSDT', priceStepUsd: 0.01,
+    modelVersion: 'binance-spot-link-liquidation-cohorts-v2.1', enabledEnv: 'LINK_ZONE_LIVE_ENABLED' }
 } as const;
 
 export type PurpleLineMarket = keyof typeof PURPLE_LINE_SETUPS;

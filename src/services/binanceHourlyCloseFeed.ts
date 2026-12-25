@@ -6,7 +6,7 @@ const WebSocketClient = require('ws');
 const HOUR_MS = 3_600_000;
 // The optional Zone markets use Spot, never the legacy Futures close feed.
 const SYMBOLS: string[] = Object.values(BINANCE_DAILY_FRACTAL_MARKETS).map((market) => market.symbol)
-  .filter(symbol => symbol !== 'DOGEUSDT' && symbol !== 'PEPEUSDT');
+  .filter(symbol => symbol !== 'LINKUSDT' && symbol !== 'DOGEUSDT' && symbol !== 'PEPEUSDT');
 export const BINANCE_HOURLY_CLOSE_STREAM_URL = `wss://fstream.binance.com/market/stream?streams=${SYMBOLS.map((symbol) => `${symbol.toLowerCase()}@kline_1h`).join('/')}`;
 
 export type BinanceHourlyClose = { symbol: string; openTime: number; closeTime: number; close: string };

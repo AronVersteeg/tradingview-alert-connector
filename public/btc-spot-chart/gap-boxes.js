@@ -5,7 +5,7 @@
 
   function timelineFromPayload(payload, market = 'BTC-USD') {
     const symbol = market.replace('-USD', 'USDT');
-    if (!['BTC-USD', 'ETH-USD', 'INJ-USD', 'SOL-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD', 'DOGE-USD', 'PEPE-USD'].includes(market) || payload?.source?.market !== market ||
+    if (!['BTC-USD', 'ETH-USD', 'INJ-USD', 'SOL-USD', 'ZEC-USD', 'WLD-USD', 'IMX-USD', 'CRV-USD', 'ARB-USD', 'LINK-USD', 'DOGE-USD', 'PEPE-USD'].includes(market) || payload?.source?.market !== market ||
       !payload.source.sourceStatuses?.some((source) => source.name === `Binance Spot ${symbol} 1H`) ||
       !Array.isArray(payload.frames) || !payload.frames.length || !Array.isArray(payload.gaps) || payload.frames.length !== payload.gaps.length) {
       throw new Error('Unexpected Public V2 Spot gap source');
@@ -24,7 +24,7 @@
   }
 
   function buildGapBoxes(timeline, nowMs = Date.now(), symbol = 'BTCUSDT') {
-    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || timeline?.symbol !== symbol || timeline.venue !== 'Binance Spot' || !Array.isArray(timeline.records)) throw new Error('Unexpected gap timeline');
+    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || timeline?.symbol !== symbol || timeline.venue !== 'Binance Spot' || !Array.isArray(timeline.records)) throw new Error('Unexpected gap timeline');
     const cutoff = Math.floor(nowMs / (HOUR * 1000)) * HOUR;
     const rows = timeline.records.filter((row) => row.availableAt <= cutoff);
     if (!rows.length) throw new Error('Awaiting closed gap frames');
@@ -116,7 +116,7 @@
 
   // Phase changes use close times (seconds), never the back-plotted Daily pivot.
   function buildSpotZones(source, fractals, candles, gaps, nowMs = Date.now(), symbol = 'BTCUSDT') {
-    if (!['BTCUSDT', 'ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || [source, fractals].some(input => input?.symbol !== symbol || input.venue !== 'Binance Spot') ||
+    if (!['BTCUSDT', 'ETHUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || [source, fractals].some(input => input?.symbol !== symbol || input.venue !== 'Binance Spot') ||
         !Array.isArray(source.purples)) throw new Error('Invalid Spot zone source');
     const hour = Math.floor(nowMs / 3600000) * HOUR;
     const through = Math.min(hour, source.through / 1000, Date.parse(fractals.evaluatedThrough) / 1000, gaps.evaluatedThrough);

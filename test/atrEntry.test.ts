@@ -1,6 +1,6 @@
 import { atrEntryPasses, atrEntryReading, priorSpotAtr } from '../src/services/atrEntry';
 import { buildGreenRetestWithHistory, readRetestHistory, recentAtrRetest } from '../src/research/greenRetestHistory';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const HOUR = 3_600_000, signalAt = Date.UTC(2026, 10, 20, 6);
 
@@ -22,7 +22,7 @@ test.each([['long', 100, 110], ['short', 110, 100]] as const)('2x is inclusive, 
   expect(atrEntryReading(signalAt, direction, 5, { ...candle, fractalCandleSource: 'binance-spot' })).toBeUndefined();
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR markers and retest use exactly the same archived Green subset', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR markers and retest use exactly the same archived Green subset', market => {
   const green = readRetestHistory(market, 'green')!;
   const atr = readRetestHistory(market, 'atr')!;
   expect(atr.context.yellows).toEqual(green.context.yellows);
@@ -36,7 +36,7 @@ test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR markers
   expect(replay.trades.every(t => atr.atrMarkers!.some(mark => mark.time === t.signalAt / 1000))).toBe(true);
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR Purple requires both archived conditions and keeps the Daily levels', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ATR Purple requires both archived conditions and keeps the Daily levels', market => {
   const purple = readRetestHistory(market, 'purple')!;
   const atr = readRetestHistory(market, 'atr')!;
   const combined = readRetestHistory(market, 'atr-purple')!;

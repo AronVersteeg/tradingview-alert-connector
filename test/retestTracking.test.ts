@@ -1,7 +1,7 @@
 import { buildTrackedSingleRetest, readTrackingBaseline, resolveTrackingReplay } from '../src/research/retestTracking';
 import { readRetestHistory, type RetestSeries, type RetestMode } from '../src/research/greenRetestHistory';
 import { readRetestFunding } from '../src/research/retestCosts';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 import { retestSizing } from '../src/research/retestSizing';
 import type { RetestSignal } from '../src/research/greenRetest';
 
@@ -24,7 +24,7 @@ const mids = [717.0725, 721.235, 724.365, 719.465, 724.595, 713.9475, 692.17];
 const dydx = mids.slice(0, -1).map((open, i) => row(archiveThrough + i * HOUR, open, mids[i + 1]));
 
 test('all nine research snapshots and funding advance without changing the execution archive', () => {
-  for (const ticker of Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[]) {
+  for (const ticker of Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[]) {
     const execution = readRetestHistory(ticker, 'green')!;
     const { archive, tail } = readTrackingBaseline(ticker);
     expect(tail?.revision).toMatch(/^[a-f0-9]{20}$/);

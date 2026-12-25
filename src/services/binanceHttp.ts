@@ -204,7 +204,7 @@ export async function binanceGet<T = any>(
   }
   const run = async (): Promise<AxiosResponse<T>> => {
     const symbol = config?.params?.symbol;
-    const paper = symbol === '1000PEPEUSDT' || (symbol === 'DOGEUSDT' || symbol === 'PEPEUSDT') &&
+    const paper = symbol === '1000PEPEUSDT' || (symbol === 'LINKUSDT' || symbol === 'DOGEUSDT' || symbol === 'PEPEUSDT') &&
       (!zoneOptedIn(symbol.replace('USDT', '-USD')) || config?.params?.interval !== '1h' && config?.params?.interval !== '1d');
     const weight = binanceRequestWeight(url, config);
     const budget = boundedInteger(process.env.BINANCE_REQUEST_WEIGHT_BUDGET_PER_MINUTE, 1200, 50, 2000);

@@ -1,4 +1,4 @@
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 import { buildPurpleFlexRetest, buildTrackedSingleRetest, readTrackingBaseline, resolveTrackingReplay } from '../src/research/retestTracking';
 import { purpleFlexSeries } from '../src/research/purpleFlex';
 import { binanceGet } from '../src/services/binanceHttp';
@@ -7,7 +7,7 @@ import { estimateRetestCosts, readRetestFunding } from '../src/research/retestCo
 
 jest.mock('../src/services/binanceHttp', () => ({ binanceGet: jest.fn() }));
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s: Flex uses the archive without REST and emits only simulated entries', async market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s: Flex uses the archive without REST and emits only simulated entries', async market => {
   const { archive, tail } = readTrackingBaseline(market);
   const source = resolveTrackingReplay(archive, undefined, tail, true);
   const original = archive.purple.context.signals.slice();

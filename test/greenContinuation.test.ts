@@ -4,7 +4,7 @@ import type { RetestContext, RetestSignal } from '../src/research/greenRetest';
 import * as greenRetest from '../src/research/greenRetest';
 import * as purpleRetest from '../src/research/purpleRetest';
 import { filterGreenContinuation } from '../src/services/greenContinuationRule';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const HOUR = 3600, BASE = Date.UTC(2026, 0, 1) / 1000;
 const at = (hour: number) => BASE + hour * HOUR;
@@ -52,7 +52,7 @@ test('live gate requires both the verified candidate and the prior Purple, shari
   }
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s overlay and retest use the same archived direction gate', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s overlay and retest use the same archived direction gate', market => {
   const archive = archivedContinuation(market)!;
   const qualified = greenContinuationMarkers(archive);
   expect(qualified.signals.length).toBeGreaterThan(0);

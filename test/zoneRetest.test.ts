@@ -3,12 +3,12 @@ import express from 'express';
 import { createComboRetestRouter } from '../src/controllers/comboRetest';
 import { buildComboRetest, parseComboRetestModes } from '../src/research/comboRetest';
 import { readZoneRetestArchive, readZoneRetestTracking } from '../src/research/zoneRetest';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 describe('Zone Retest', () => {
   jest.setTimeout(30_000);
   test('uses the same verified dYdX cutoff across the nine dashboard pairs', () => {
-    for (const key of Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[]) {
+    for (const key of Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[]) {
       const z = readZoneRetestArchive(key);
       const tracking = readZoneRetestTracking(key, z);
       expect(z.through).toBe(Date.UTC(2026, 11, 14, 9));

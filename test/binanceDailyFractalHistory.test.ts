@@ -138,12 +138,17 @@ describe('Binance daily Williams fractal history', () => {
       'IMX-USD': { symbol: 'IMXUSDT', venue: 'Binance Spot' },
       'CRV-USD': { symbol: 'CRVUSDT', venue: 'Binance Spot' },
       'ARB-USD': { symbol: 'ARBUSDT', venue: 'Binance Spot' },
+      'DOGE-USD': { symbol: 'DOGEUSDT', venue: 'Binance Spot' },
+      'PEPE-USD': { symbol: 'PEPEUSDT', venue: 'Binance Spot' },
+      'LINK-USD': { symbol: 'LINKUSDT', venue: 'Binance Spot' },
       'ZEC-USD': { symbol: 'ZECUSDT', venue: 'Binance Spot' },
       'PAXG-USD': { symbol: 'XAUUSDT', venue: 'Binance Futures' },
       'XAG-USD': { symbol: 'XAGUSDT', venue: 'Binance Futures' }
     });
     expect(isDailyFractalMarket('SOL-USD')).toBe(true);
-    expect(isDailyFractalMarket('DOGE-USD')).toBe(false);
+    expect(isDailyFractalMarket('DOGE-USD')).toBe(true);
+    expect(isDailyFractalMarket('LINK-USD')).toBe(true);
+    expect(isDailyFractalMarket('UNKNOWN-USD')).toBe(false);
   });
 
   test('uses closed candles and preserves Binance decimal values', () => {

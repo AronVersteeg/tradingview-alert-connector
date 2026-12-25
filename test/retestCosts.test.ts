@@ -1,6 +1,6 @@
 import { decodeRetestFunding, estimateRetestCosts, readRetestFunding } from '../src/research/retestCosts';
 import { buildGreenRetestWithHistory, readRetestHistory } from '../src/research/greenRetestHistory';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const HOUR = 3_600_000;
 const at = (hours: number) => Date.UTC(2025, 0, 1) + hours * HOUR;
@@ -50,7 +50,7 @@ test('validates identity, bounds and finite funding archive records', () => {
   expect(() => decodeRetestFunding(asset, { ...source, payments: [NaN, 0] })).toThrow('payment');
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ships funding for its own dYdX retest archive', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s ships funding for its own dYdX retest archive', market => {
   const history = readRetestHistory(market, 'purple')!;
   const series = readRetestFunding(market)!;
   expect(series.from).toBe(history.context.from);

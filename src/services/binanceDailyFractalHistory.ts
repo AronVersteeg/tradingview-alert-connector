@@ -18,6 +18,7 @@ export const BINANCE_DAILY_FRACTAL_MARKETS = {
   'IMX-USD': { symbol: 'IMXUSDT', venue: 'Binance Spot' },
   'CRV-USD': { symbol: 'CRVUSDT', venue: 'Binance Spot' },
   'ARB-USD': { symbol: 'ARBUSDT', venue: 'Binance Spot' },
+  'LINK-USD': { symbol: 'LINKUSDT', venue: 'Binance Spot' },
   'DOGE-USD': { symbol: 'DOGEUSDT', venue: 'Binance Spot' },
   'PEPE-USD': { symbol: 'PEPEUSDT', venue: 'Binance Spot' },
   'SOL-USD': { symbol: 'SOLUSDT', venue: 'Binance Spot' },

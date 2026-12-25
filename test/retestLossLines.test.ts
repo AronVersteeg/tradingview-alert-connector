@@ -1,6 +1,6 @@
 import { archivedContinuation } from '../src/research/greenContinuation';
 import { buildGreenRetestWithHistory, closedRetestLossSignalTimes, readRetestHistory, retestTradeMarkers, type RetestMode } from '../src/research/greenRetestHistory';
-import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
+import { ARCHIVED_PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../src/services/purpleLineSetup';
 
 const { GapWeeklyBreakoutPrimitive, RetestCandleTimeLabels } = require('../public/btc-spot-chart/gap-weekly-breakouts.js');
 const hour = 3600;
@@ -30,7 +30,7 @@ test('the BTC ATR Purple example sends the November 8 trade only, not its Novemb
   expect(retestTradeMarkers([signal(8, 21, 74900, 'long')], [trade])).toEqual([]);
 });
 
-test.each(Object.keys(PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s emits exactly one marker per retest trade in all four strategies', market => {
+test.each(Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[])('%s emits exactly one marker per retest trade in all four strategies', market => {
   for (const mode of ['green', 'purple', 'atr', 'atr-purple'] as RetestMode[]) {
     const series = readRetestHistory(market, mode)!;
     const archive = mode === 'green' || mode === 'atr' ? archivedContinuation(market)?.purple : undefined;
