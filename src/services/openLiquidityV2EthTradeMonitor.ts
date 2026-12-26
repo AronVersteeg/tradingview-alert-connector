@@ -13,7 +13,7 @@ import { SpotEntrySignal, EthEntryFuturesDelta,
   freshEthGapDailySignal, isBtcPurpleTrailSignal, withPurpleDydxBodyOpenStop, PURPLE_BODY_STOP_FRACTION } from './ethGapDailyEntry';
 import { evaluateGreenLineSignal, evaluateYellowIntrusionSignal, passesCorrectionFlex, readPurpleGapBreakSignal, readGreenLineSignal } from './greenLineEntry';
 import { ATR_ENTRY_MULTIPLIER, ATR_ENTRY_PERIOD, atrEntryPasses, atrEntryReading, priorSpotAtr } from './atrEntry';
-import { CORRECTION_START_SETUPS, PurpleLineMarket, automaticSpotEntryEnabled, isCorrectionStartSetup, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
+import { correctionStartSetups, PurpleLineMarket, automaticSpotEntryEnabled, purpleLineSetupForMarket, selectSpotEntrySetups, spotEntrySetups,
   spotSetupLabel, spotSetupUsesAtr, spotSetupUsesPurple } from './purpleLineSetup';
 import { rememberRetestEntry, retestSignals, type RetestReceipt } from './retestExecutionEvidence';
 import { atrPurpleParentLostBy, atrPurpleParentMatches, dydxPositionIdentity, noteUnverifiedAtrPurpleCandidate,
@@ -1121,7 +1121,7 @@ export class OpenLiquidityV2EthTradeMonitor {
     const continuityFile = `${stateFile(this.config)}.entry-lease.json`;
     if (purpleLineSetupForMarket(this.config.market) && (this.gapDailyEnabled() || fs.existsSync(continuityFile))) {
       const policy = spotEntrySetups(this.config.market).join(',') +
-        (spotZoneCorrectionStartEnabled(this.config.market) ? '|correction:' + CORRECTION_START_SETUPS.join(',') : '');
+        (spotZoneCorrectionStartEnabled(this.config.market) ? '|correction:' + correctionStartSetups(this.config.market).join(',') : '');
       this.entryContinuity = new PurpleLineContinuity(this.config.market as PurpleLineMarket, continuityFile,
         () => this.gapDailyEnabled() && this.enabled() && this.autoTradeEnabled(), policy);
       this.entryContinuity.start();
@@ -1210,7 +1210,7 @@ export class OpenLiquidityV2EthTradeMonitor {
         setup, setups, enabled: this.gapDailyEnabled(), env: spotEntryModeStatus(this.config.market)!.env,
         ...(spotZoneFilterEnabled(this.config.market) && { zone: this.getZoneStatus() }),
         ...(spotZoneCorrectionStartEnabled(this.config.market) && { zoneEntryPolicy: {
-          correctionStart: selectSpotEntrySetups(setups, 'correction'), impulse: setups, unverified: 'wait', priorityAtBoundary: 'correction'
+          correctionStart: selectSpotEntrySetups(this.config.market, setups, 'correction'), impulse: setups, unverified: 'wait', priorityAtBoundary: 'correction'
         } }),
         source: `Binance Spot ${this.config.symbol} 1H`, rule: setups.length > 1
           ? 'First matching configured mode wins; at most one entry per candle.' + (setups.includes('atr-purple-plus-line')
@@ -1652,7 +1652,7 @@ export class OpenLiquidityV2EthTradeMonitor {
       // Use the phase before a possible Purple on this candle starts the next impulse.
       const splitByZone = useZone && spotZoneCorrectionStartEnabled(market);
       const decisionZone = splitByZone ? zone!.before : undefined;
-      const selectedSetups = selectSpotEntrySetups(setups, decisionZone);
+      const selectedSetups = selectSpotEntrySetups(market, setups, decisionZone);
       let hadGreenCandidate = false;
       let green: ReturnType<typeof readGreenLineSignal> | undefined;
       let purple: ReturnType<typeof readPurpleGapBreakSignal> | undefined = zone ? Promise.resolve(zone.purple) : undefined;
@@ -1748,7 +1748,7 @@ export class OpenLiquidityV2EthTradeMonitor {
           }
           break;
         } catch (error) {
-          // A missing Flex reading must never fall through to a different setup.
+          // Only a verified below-threshold ATR may fall through to ordinary Purple.
           if (decisionZone === 'correction') throw error;
           retryError ??= error;
         }
@@ -1842,7 +1842,7 @@ export class OpenLiquidityV2EthTradeMonitor {
     const setup = 'setup' in signal ? signal.setup : 'green-line';
     const setupMatches = () => {
       if (spotZoneCorrectionStartEnabled(this.config.market)) {
-        if (decisionZone === 'correction') return isCorrectionStartSetup(setup);
+        if (decisionZone === 'correction') return correctionStartSetups(this.config.market).includes(setup);
         if (decisionZone !== 'impulse') return false;
       }
       if (!spotEntrySetups(this.config.market).includes(setup)) return false;

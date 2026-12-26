@@ -40,13 +40,13 @@ const AUTOMATIC_SETUPS = { green: 'green-line', atr: 'atr-line', purple: 'purple
   'atr-purple': 'atr-purple-line', 'atr-purple-plus': 'atr-purple-plus-line' } as const;
 export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS] | 'purple-flex-line';
 
-// Correction only: never fall back to an impulse mode on the boundary candle.
-export const CORRECTION_START_SETUPS = ['atr-purple-line'] as const;
-export function isCorrectionStartSetup(setup: SpotEntrySetup): boolean {
-  return CORRECTION_START_SETUPS.some(candidate => candidate === setup);
+// Match the Zone replay on these five markets only. Never consult impulse modes at the boundary.
+const PURPLE_FALLBACK_MARKETS = new Set(['BTC-USD', 'ETH-USD', 'ZEC-USD', 'LINK-USD', 'DOGE-USD']);
+export function correctionStartSetups(market: string): SpotEntrySetup[] {
+  return PURPLE_FALLBACK_MARKETS.has(market) ? ['atr-purple-line', 'purple-green-trail'] : ['atr-purple-line'];
 }
-export function selectSpotEntrySetups(configured: SpotEntrySetup[], phase?: 'impulse' | 'correction'): SpotEntrySetup[] {
-  return configured.length && phase === 'correction' ? [...CORRECTION_START_SETUPS] : configured;
+export function selectSpotEntrySetups(market: string, configured: SpotEntrySetup[], phase?: 'impulse' | 'correction'): SpotEntrySetup[] {
+  return configured.length && phase === 'correction' ? correctionStartSetups(market) : configured;
 }
 
 export function spotEntrySetups(market: string): SpotEntrySetup[] {

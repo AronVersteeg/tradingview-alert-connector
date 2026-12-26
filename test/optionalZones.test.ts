@@ -204,8 +204,13 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
       expect(monitor.entryContinuity.snapshot().resumedAfterRestart).toBe(false);
     }
     await monitor.checkGapDailyEntry(state,payload(at),{});
-    if(scenario==='weak')expect(state.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
-    const expected=['weak','restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
+    expect(monitor.getStatus().gapDailyEntry.zoneEntryPolicy).toMatchObject({
+      correctionStart:link||doge?['atr-purple-line','purple-green-trail']:['atr-purple-line'],
+      impulse:spotEntrySetups(market)
+    });
+    if(scenario==='weak'&&!link&&!doge)expect(state.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
+    const expected=['restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
+      scenario==='weak'?(link||doge?'purple-green-trail':null):
       correction?'atr-purple-line':
       link?(scenario==='impulse'?'atr-line':null):
       doge?'green-line':scenario==='loss'?'atr-purple-plus-line':scenario==='impulse'?'atr-purple-line':null;

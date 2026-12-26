@@ -402,16 +402,22 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
     const state = () => ({ gapDailyEntry: { activatedAt: iso(closeAt - HOUR) } });
 
     if (asset !== 'SOL' && asset !== 'INJ') {
+      const regular = ['BTC', 'ETH', 'ZEC'].includes(asset);
+      const impulse = asset === 'ZEC' ? 'purple' : regular ? 'atr' : 'green';
+      const impulseSetup = impulse === 'purple' ? 'purple-green-trail' : impulse === 'atr' ? 'atr-line' : 'green-line';
       test.each([
-        ['correction', 1.99, null],
+        ['correction', 1.99, regular ? 'purple-green-trail' : null],
         ['correction', 2, 'atr-purple-line'],
         ['correction', 2.5, 'atr-purple-line'],
+        ['noPurple', 1.99, null],
+        ['missingSpot', 1.99, null],
         ['retry', 2, 'atr-purple-line'],
-        ['impulse', 1.99, 'green-line'],
+        ['impulse', 2.5, impulseSetup],
+        ['impulse', 1.99, impulse === 'atr' ? null : impulseSetup],
         ['unknown', 2, null],
         ['off', 2, null]
-      ] as const)('Green ENV: zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
-        process.env[asset + '_ENTRY_MODE'] = phase === 'off' ? 'off' : 'green';
+      ] as const)('Zone %s, ATR %s dispatches %s through the checkpoint', async (phase, ratio, expected) => {
+        process.env[asset + '_ENTRY_MODE'] = phase === 'off' ? 'off' : impulse;
         process.env.SPOT_ZONE_FILTER_MARKETS = market;
         process.env.SPOT_ZONE_CORRECTION_START_ENABLED = 'true';
         const zone = jest.spyOn(SpotZoneSwitch.prototype, 'advance');
@@ -420,7 +426,8 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
           ...signal(), setup: 'purple-green-trail', gap: { lower: 85, upper: 115, candleTime: signal().time - 3600 }
         };
         if (phase === 'unknown' || phase === 'off') zone.mockRejectedValue(new Error('Unverified phase'));
-        else zone.mockResolvedValue({ before: phase === 'impulse' ? phase : 'correction', phase: 'impulse', purple: current } as any);
+        else zone.mockResolvedValue({ before: phase === 'impulse' ? phase : 'correction',
+          phase: phase === 'noPurple' ? 'correction' : 'impulse', purple: phase === 'noPurple' ? undefined : current } as any);
         const greenRead = jest.spyOn(green, 'readGreenLineSignal').mockResolvedValue(greenSignal());
         jest.spyOn(monitor, 'latestSpotIntrusions').mockReturnValue([{}]);
         const { payload } = inputs();
@@ -439,6 +446,7 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
           position = { market, size: .4, entryPrice: 120 };
         });
         const managed: any = state();
+        if (phase === 'missingSpot') payload.frames.splice(3, 1);
         if (phase === 'retry') {
           (gap.fetchDydxHourlyCandlesForMarket as jest.Mock).mockResolvedValueOnce([]);
           const pending: any = {};
@@ -451,17 +459,19 @@ describe.each(['BTC', 'ETH', 'INJ', 'SOL', 'WLD', 'IMX', 'CRV', 'ARB', 'ZEC'] as
         if (phase !== 'off') expect(zone).toHaveBeenCalledWith(closeAt, payload, [{}]);
         else expect(zone).not.toHaveBeenCalled();
         expect(flex).not.toHaveBeenCalled();
-        if (phase === 'correction' && ratio < 2) {
+        if (phase === 'missingSpot') expect(managed.gapDailyEntry.decision.outcome).toBe('ERROR');
+        if (phase === 'noPurple') expect(managed.gapDailyEntry.decision.outcome).toBe('NO_PURPLE_CONFLUENCE');
+        if (phase === 'correction' && ratio < 2 && !regular) {
           expect(managed.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
           expect(managed.gapDailyEntry.handledCandle).toBe(closeAt);
           await monitor.checkGapDailyEntry(managed, payload, {});
           expect(gap.fetchDydxHourlyCandlesForMarket).toHaveBeenCalledTimes(1);
         }
         if (phase !== 'off') expect(monitor.getStatus().gapDailyEntry.zoneEntryPolicy).toMatchObject({
-          correctionStart: ['atr-purple-line'], impulse: ['green-line']
+          correctionStart: regular ? ['atr-purple-line','purple-green-trail'] : ['atr-purple-line'], impulse: [impulseSetup]
         });
         expect(purple).not.toHaveBeenCalled();
-        expect(greenRead).toHaveBeenCalledTimes(phase === 'impulse' ? 1 : 0);
+        expect(greenRead).toHaveBeenCalledTimes(phase === 'impulse' && impulse !== 'purple' ? 1 : 0);
         expect(orders.placeOrder).toHaveBeenCalledTimes(expected ? 1 : 0);
         if (expected) {
           await monitor.checkGapDailyEntry(managed, payload, {});
