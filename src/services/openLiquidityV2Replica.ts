@@ -11,7 +11,9 @@ const HOUR_MS = 3_600_000;
 const COHORT_WINDOW_HOURS = 8_760;
 const FRAME_LIMIT = 500;
 // Keep the rendered replay bounded while the live cohort state advances hourly.
-const HISTORY_LIMIT = FRAME_LIMIT;
+// AVAX can go more than 500 hours between verified Purple anchors.
+// Extend the live Spot replay, never seed the switch from the dashboard archive.
+const AVAX_FRAME_LIMIT = 720;
 const DISPLAY_ZONE_LIMIT = 150;
 const PAYLOAD_CACHE_TTL_MS = 15_000;
 
@@ -37,14 +39,14 @@ function memoryUsageMb(): { rss: number; heapUsed: number; heapTotal: number } {
   };
 }
 
-type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'SOL-USD' | 'ZEC-USD' | 'WLD-USD' | 'IMX-USD' | 'CRV-USD' | 'ARB-USD' | 'LINK-USD' | 'DOGE-USD' | 'PEPE-USD' | 'PAXG-USD' | 'XAG-USD';
-type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'LINKUSDT' | 'DOGEUSDT' | 'PEPEUSDT' | 'XAUUSDT' | 'PAXGUSDT' | 'XAGUSDT';
+type ReplicaMarket = 'BTC-USD' | 'ETH-USD' | 'INJ-USD' | 'SOL-USD' | 'ZEC-USD' | 'WLD-USD' | 'IMX-USD' | 'CRV-USD' | 'ARB-USD' | 'LINK-USD' | 'TRX-USD' | 'AVAX-USD' | 'DOGE-USD' | 'PEPE-USD' | 'PAXG-USD' | 'XAG-USD';
+type ReplicaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'LINKUSDT' | 'TRXUSDT' | 'AVAXUSDT' | 'DOGEUSDT' | 'PEPEUSDT' | 'XAUUSDT' | 'PAXGUSDT' | 'XAGUSDT';
 type ReplicaVenue = 'spot' | 'futures';
 
 type ReplicaMarketConfig = {
   market: ReplicaMarket;
   symbol: ReplicaSymbol;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'LINK' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'LINK' | 'TRX' | 'AVAX' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
   modelVersion: string;
   priceStepUsd: number;
   historyDirectoryName: string;
@@ -504,6 +506,11 @@ type ReplayOptions = {
   sourceLabel?: string;
 };
 
+function replayFrameLimit(options: ReplayOptions) {
+  const maximum = options.modelVersion === 'binance-spot-avax-liquidation-cohorts-v2.1' ? AVAX_FRAME_LIMIT : FRAME_LIMIT;
+  return boundedInteger(options.frameLimit, FRAME_LIMIT, 1, maximum);
+}
+
 type ReplicaReplayState = {
   bins: Map<string, ActiveBin>;
   birthKeysByIndex: Map<number, string[]>;
@@ -531,7 +538,7 @@ function replicaSnapshot(
   first: boolean
 ): ReplicaSnapshot {
   const priceStepUsd = replicaStep(options);
-  const precision = priceStepUsd === 5e-9 ? 11 : priceStepUsd === .0002 ? 6 : 4;
+  const precision = priceStepUsd === 5e-9 ? 11 : priceStepUsd === .0002 || priceStepUsd === .0001 ? 6 : 4;
   const sourceLabel = options.sourceLabel || 'binance-spot';
   const allZones = [...state.bins.values()].map((bin) => zoneFromBin(bin, priceStepUsd, sourceLabel));
   const referencePrice = ohlc4(candle);
@@ -631,7 +638,7 @@ function* replayReplicaSnapshots(
     1,
     COHORT_WINDOW_HOURS
   );
-  const frameLimit = boundedInteger(options.frameLimit, FRAME_LIMIT, 1, HISTORY_LIMIT);
+  const frameLimit = replayFrameLimit(options);
   const snapshotStart = Math.max(0, ordered.length - frameLimit);
   const state: ReplicaReplayState = {
     bins: new Map(), birthKeysByIndex: new Map(), previousZoneCounts: new Map(), nextIndex: 0
@@ -671,7 +678,7 @@ export class IncrementalReplicaReplay {
     const normalized = {
       ...options,
       cohortWindowHours: boundedInteger(options.cohortWindowHours, COHORT_WINDOW_HOURS, 1, COHORT_WINDOW_HOURS),
-      frameLimit: boundedInteger(options.frameLimit, FRAME_LIMIT, 1, HISTORY_LIMIT)
+      frameLimit: replayFrameLimit(options)
     };
     const replay = replayReplicaSnapshots(candles, normalized);
     let step = replay.next();
@@ -879,6 +886,10 @@ export class OpenLiquidityV2ReplicaCollector {
 
   constructor(private readonly config: ReplicaMarketConfig = BTC_CONFIG) {}
 
+  private get frameLimit() {
+    return this.config.market === 'AVAX-USD' ? AVAX_FRAME_LIMIT : FRAME_LIMIT;
+  }
+
   private enabled(): boolean {
     return this.config.enabledEnv ? enabled(this.config.enabledEnv, true) : true;
   }
@@ -979,7 +990,7 @@ export class OpenLiquidityV2ReplicaCollector {
         this.snapshots = compactReplicaHistoryInPlace(parsed
           .filter((snapshot) => snapshot?.modelVersion === this.config.modelVersion && snapshot?.effectiveAt)
           .sort((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt))
-          .slice(-HISTORY_LIMIT));
+          .slice(-this.frameLimit));
       }
     } catch (error) {
       console.warn('Public Perp V2 replica history could not be read:', {
@@ -1071,7 +1082,7 @@ export class OpenLiquidityV2ReplicaCollector {
     this.clearPayloadCache();
     const memoryBefore = memoryUsageMb();
     try {
-      const sourceHours = COHORT_WINDOW_HOURS + FRAME_LIMIT + 24;
+      const sourceHours = COHORT_WINDOW_HOURS + this.frameLimit + 24;
       const nowMs = Date.now();
       const fetchPrimary = this.config.venue === 'futures'
         ? fetchBinanceFuturesCandles
@@ -1112,7 +1123,7 @@ export class OpenLiquidityV2ReplicaCollector {
         ? `binance-futures-${this.config.symbol.toLowerCase()}`
         : 'binance-spot';
       const replayOptions = {
-        frameLimit: FRAME_LIMIT,
+        frameLimit: this.frameLimit,
         priceStepUsd: this.config.priceStepUsd,
         modelVersion: this.config.modelVersion,
         sourceLabel
@@ -1214,8 +1225,8 @@ export class OpenLiquidityV2ReplicaCollector {
       } : undefined,
       bootstrap: {
         running: Boolean(this.refreshPromise),
-        requestedDays: Math.ceil((COHORT_WINDOW_HOURS + FRAME_LIMIT) / 24),
-        completedDays: Math.floor(this.sourceRows / 24)
+        requestedDays: Math.ceil((COHORT_WINDOW_HOURS + this.frameLimit) / 24),
+        completedDays: Math.min(Math.ceil((COHORT_WINDOW_HOURS + this.frameLimit) / 24), Math.floor(this.sourceRows / 24))
       },
       sources,
       goldConfirmation: this.goldConfirmation,
@@ -1234,7 +1245,7 @@ export class OpenLiquidityV2ReplicaCollector {
     if (this.payloadCache && Date.now() - this.payloadCache.at < 60_000) {
       return this.payloadCache.payload;
     }
-    const recent = this.snapshots.slice(-FRAME_LIMIT);
+    const recent = this.snapshots.slice(-this.frameLimit);
     const venueName = this.config.venue === 'futures' ? 'Futures' : 'Spot';
     const sourceKey = this.config.venue === 'futures'
       ? `binance-futures-${this.config.symbol.toLowerCase()}-replica`

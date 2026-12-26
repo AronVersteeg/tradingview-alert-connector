@@ -19,7 +19,7 @@ test('coincident Purple retains an outline without moving or widening other hour
   assert.deepEqual(strokes, [[10.5, 5], [20.5, 1], [10.5, 1], [20.5, 1]]);
 });
 
-test('main dashboard offers the five Zone tabs and all Retest modes', () => {
+test('main dashboard offers the seven Zone tabs and all Retest modes', () => {
   const page = readFileSync(new URL('../public/decentrader_liquidity_timelapse.html', import.meta.url), 'utf8');
   const nav = page.match(/<nav class="map-nav-tabs"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(nav);
@@ -30,8 +30,10 @@ test('main dashboard offers the five Zone tabs and all Retest modes', () => {
     ['pairTabZec', '/decentrader/map?source=open-v2-zec', 'ZEC'],
     ['pairTabDoge', '/decentrader/map?source=open-v2-doge', 'DOGE'],
     ['pairTabLink', '/decentrader/map?source=open-v2-link', 'LINK'],
+    ['pairTabTrx', '/decentrader/map?source=open-v2-trx', 'TRX'],
+    ['pairTabAvax', '/decentrader/map?source=open-v2-avax', 'AVAX'],
   ]);
-  assert.match(page, /trade-replay\.js\?v=link-1/);
+  assert.match(page, /trade-replay\.js\?v=zone-7/);
   assert.deepEqual([...page.matchAll(/name="retest-strategy" value="([^"]+)"/g)].map(match => match[1]),
     ['green', 'purple', 'purple-flex', 'atr', 'atr-purple', 'atr-purple-plus', 'combo', 'zone']);
   assert.match(page, /id="btcReplayActual"/);

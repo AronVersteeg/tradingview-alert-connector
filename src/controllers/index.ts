@@ -1,6 +1,6 @@
 import { liveZonePairs, paperDashboard } from '../services/paperDashboard';
 import { readSpotZoneGeometry } from '../services/spotZoneGeometry';
-import { isOptionalZoneMarket, optionalZoneInstrument } from '../services/paperMarkets';
+import { isOptionalZoneMarket, optionalZones, optionalZoneInstrument } from '../services/paperMarkets';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
@@ -395,7 +395,7 @@ initializeExchanges()
     openLiquidityV2ImxTradeMonitor.start(555_000);
     openLiquidityV2CrvTradeMonitor.start(630_000);
     openLiquidityV2ArbTradeMonitor.start(720_000);
-    for (const [market, pair] of liveZonePairs) pair.monitor.start(market === 'DOGE-USD' ? 20000 : 35000);
+    for (const [market, pair] of liveZonePairs) pair.monitor.start(optionalZones[market].delayMs);
     binanceHourlyCloseFeed.start();
     [...manualTradeOverrideMonitors.values()].forEach((monitor, index) => monitor.start(30_000 + index * 5_000));
     shadowFractalMonitor.start(390_000);

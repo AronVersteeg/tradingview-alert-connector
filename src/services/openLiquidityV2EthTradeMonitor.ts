@@ -134,7 +134,7 @@ type WhaleSnapshotProvider = {
 export type OpenLiquidityV2TradeMonitorConfig = {
   market: string;
   symbol: string;
-  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'LINK' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
+  asset: 'BTC' | 'ETH' | 'INJ' | 'SOL' | 'ZEC' | 'WLD' | 'IMX' | 'CRV' | 'ARB' | 'LINK' | 'TRX' | 'AVAX' | 'DOGE' | 'PEPE' | 'GOLD' | 'SILVER';
   priceStep: number;
   tradeCapable: boolean;
   informationalOnly?: boolean;
@@ -1436,7 +1436,9 @@ export class OpenLiquidityV2EthTradeMonitor {
     if (isOptionalZoneMarket(this.config.market)) {
       const { step } = optionalZones[this.config.market];
       const size = activePlan.sizing.size;
-      if (marketInfo.stepSize !== step || !Number.isSafeInteger(size / step) || size < step ||
+      // Check fractional lots in integer units (0.3 / 0.1 is not an integer in JS).
+      const lots = step < 1 ? size * (1 / step) : size / step;
+      if (marketInfo.stepSize !== step || !Number.isSafeInteger(lots) || size < step ||
           !(marketInfo.initialMarginFraction > 0) || !(size * price * marketInfo.initialMarginFraction <= account.freeCollateral)) {
         throw new Error('Zone sizing below minimum or outside current dYdX market limits.');
       }

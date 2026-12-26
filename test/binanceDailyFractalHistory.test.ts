@@ -141,6 +141,8 @@ describe('Binance daily Williams fractal history', () => {
       'DOGE-USD': { symbol: 'DOGEUSDT', venue: 'Binance Spot' },
       'PEPE-USD': { symbol: 'PEPEUSDT', venue: 'Binance Spot' },
       'LINK-USD': { symbol: 'LINKUSDT', venue: 'Binance Spot' },
+      'TRX-USD': { symbol: 'TRXUSDT', venue: 'Binance Spot' },
+      'AVAX-USD': { symbol: 'AVAXUSDT', venue: 'Binance Spot' },
       'ZEC-USD': { symbol: 'ZECUSDT', venue: 'Binance Spot' },
       'PAXG-USD': { symbol: 'XAUUSDT', venue: 'Binance Futures' },
       'XAG-USD': { symbol: 'XAGUSDT', venue: 'Binance Futures' }
@@ -148,6 +150,8 @@ describe('Binance daily Williams fractal history', () => {
     expect(isDailyFractalMarket('SOL-USD')).toBe(true);
     expect(isDailyFractalMarket('DOGE-USD')).toBe(true);
     expect(isDailyFractalMarket('LINK-USD')).toBe(true);
+    expect(isDailyFractalMarket('TRX-USD')).toBe(true);
+    expect(isDailyFractalMarket('AVAX-USD')).toBe(true);
     expect(isDailyFractalMarket('UNKNOWN-USD')).toBe(false);
   });
 

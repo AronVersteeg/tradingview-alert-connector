@@ -28,11 +28,15 @@ export const ARCHIVED_PURPLE_LINE_SETUPS = {
     enabledEnv: 'OPEN_LIQUIDITY_V2_ZEC_GAP_DAILY_ENTRY_ENABLED' }
 } as const;
 
-// LINK's bundled history is dashboard-only, never an anchor for live entries.
+// The additional histories below are dashboard-only, never live entry anchors.
 export const PURPLE_LINE_SETUPS = {
   ...ARCHIVED_PURPLE_LINE_SETUPS,
   'LINK-USD': { asset: 'LINK', symbol: 'LINKUSDT', priceStepUsd: 0.01,
-    modelVersion: 'binance-spot-link-liquidation-cohorts-v2.1', enabledEnv: 'LINK_ZONE_LIVE_ENABLED' }
+    modelVersion: 'binance-spot-link-liquidation-cohorts-v2.1', enabledEnv: 'LINK_ZONE_LIVE_ENABLED' },
+  'TRX-USD': { asset: 'TRX', symbol: 'TRXUSDT', priceStepUsd: 0.0001,
+    modelVersion: 'binance-spot-trx-liquidation-cohorts-v2.1', enabledEnv: 'TRX_ZONE_LIVE_ENABLED' },
+  'AVAX-USD': { asset: 'AVAX', symbol: 'AVAXUSDT', priceStepUsd: 0.2,
+    modelVersion: 'binance-spot-avax-liquidation-cohorts-v2.1', enabledEnv: 'AVAX_ZONE_LIVE_ENABLED' }
 } as const;
 
 export type PurpleLineMarket = keyof typeof PURPLE_LINE_SETUPS;
@@ -41,7 +45,7 @@ const AUTOMATIC_SETUPS = { green: 'green-line', atr: 'atr-line', purple: 'purple
 export type SpotEntrySetup = typeof AUTOMATIC_SETUPS[keyof typeof AUTOMATIC_SETUPS] | 'purple-flex-line';
 
 // Match the Zone replay on these five markets only. Never consult impulse modes at the boundary.
-const PURPLE_FALLBACK_MARKETS = new Set(['BTC-USD', 'ETH-USD', 'ZEC-USD', 'LINK-USD', 'DOGE-USD']);
+const PURPLE_FALLBACK_MARKETS = new Set(['BTC-USD', 'ETH-USD', 'ZEC-USD', 'LINK-USD', 'TRX-USD', 'AVAX-USD', 'DOGE-USD']);
 export function correctionStartSetups(market: string): SpotEntrySetup[] {
   return PURPLE_FALLBACK_MARKETS.has(market) ? ['atr-purple-line', 'purple-green-trail'] : ['atr-purple-line'];
 }

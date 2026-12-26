@@ -8,7 +8,7 @@ import { spotManualEntryEnabled } from '../src/services/spotEntryMode';
 import { spotEntrySetups, PURPLE_LINE_SETUPS } from '../src/services/purpleLineSetup';
 import { recoverSpotZone, spotZoneCorrectionStartEnabled } from '../src/services/btcZoneEntryFilter';
 import { SpotZoneSwitch } from '../src/services/spotZoneSwitch';
-import { dogeSpotChartFeed, linkSpotChartFeed, pepeSpotChartFeed } from '../src/services/binanceSpotChart';
+import { dogeSpotChartFeed, linkSpotChartFeed, trxSpotChartFeed, avaxSpotChartFeed, pepeSpotChartFeed } from '../src/services/binanceSpotChart';
 import { PurpleLineContinuity } from '../src/services/purpleLineContinuity';
 import { DydxV4Client } from '../src/services/dydx_v4/dydxV4Client';
 import * as gap from '../src/services/decentraderGapMonitor';
@@ -25,12 +25,14 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
   const { symbol, modelVersion, priceStepUsd, asset } = PURPLE_LINE_SETUPS[market];
   const doge = asset === 'DOGE';
   const link = asset === 'LINK';
+  const trx = asset === 'TRX', avax = asset === 'AVAX', recent = link || trx || avax;
+  const feed = { TRX: trxSpotChartFeed, AVAX: avaxSpotChartFeed, LINK: linkSpotChartFeed, DOGE: dogeSpotChartFeed, PEPE: pepeSpotChartFeed }[asset];
   const dryClient = () => Object.assign(Object.create(DydxV4Client.prototype), {
     withStatefulOrderQueue: (run: Function) => run(),
     withMarketQueue: (_: string, run: Function) => run(),
     placeOrderForMarket: jest.fn(), syncTrailingStopForMarket: jest.fn()
   });
-  const price = (n: number) => Number((n * (link ? .1 : doge ? .0004 : 3e-8)).toFixed(10));
+  const price = (n: number) => Number((n * (trx ? .002 : avax ? .05 : link ? .1 : doge ? .0004 : 3e-8)).toFixed(10));
   const candleRows = (close: number, strong = true, base = 0) => [115,112,110,113,116].map((low,i) => ({
     ticker: market, resolution: '1HOUR', startedAt: iso(close-(5-i)*H),
     low: String(price(low+base)), high: String(price(low+base+6)), open: String(price(low+base+2)),
@@ -82,7 +84,8 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     expect(paperDashboard(market)?.execution.autoTradeEnabled).toBe(false);
     expect(paperDataWindow(at+1000)).toBe(false);
     process.env[env]='true';
-    expect(spotEntrySetups(market)).toEqual(link ? ['atr-line'] : doge ? ['green-line','purple-green-trail'] : ['atr-purple-plus-line','atr-purple-line']);
+    expect(spotEntrySetups(market)).toEqual(trx ? ['green-line'] : avax ? ['atr-purple-line','atr-line','atr-purple-plus-line'] :
+      link ? ['atr-line'] : doge ? ['green-line','purple-green-trail'] : ['atr-purple-plus-line','atr-purple-line']);
     expect(spotEntrySetups(doge?'PEPE-USD':'DOGE-USD')).toEqual([]);
     expect(spotZoneCorrectionStartEnabled(market,'false')).toBe(true);
     await expect(client.placeOrder({market})).rejects.toThrow('unsupported');
@@ -90,7 +93,13 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
   test('dYdX order quantum, minimum, margin and precision; no rounding up under minimum',()=>{
     const client=Object.create(DydxV4Client.prototype);
     const terms={ ticker:market, status:'ACTIVE',tickSize:tick, initialMarginFraction:.1,stepSize:step,
-      atomicResolution:link?-6:doge?-4:1,stepBaseQuantums:1000000 };
+      atomicResolution:avax?-7:link?-6:doge||trx?-4:1,stepBaseQuantums:1000000 };
+    if(trx) expect({step,tick,symbol,priceStepUsd,env}).toEqual({
+      step:100,tick:.00001,symbol:'TRXUSDT',priceStepUsd:.0001,env:'TRX_ZONE_LIVE_ENABLED'
+    });
+    if(avax) expect({step,tick,symbol,priceStepUsd,env}).toEqual({
+      step:.1,tick:.001,symbol:'AVAXUSDT',priceStepUsd:.2,env:'AVAX_ZONE_LIVE_ENABLED'
+    });
     if(link) expect({step,tick,symbol,priceStepUsd,env}).toEqual({
       step:1,tick:.001,symbol:'LINKUSDT',priceStepUsd:.01,env:'LINK_ZONE_LIVE_ENABLED'
     });
@@ -100,7 +109,8 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     expect(client.toPublicMarketSnapshot({...terms,tickSize:tick*10}).zoneTermsVerified).toBe(false);
     expect(client.toPublicMarketSnapshot({...terms,ticker:'BTC-USD'},market).zoneTermsVerified).toBe(false);
     expect(calculateQuantums(step,terms.atomicResolution,1000000).toNumber()).toBe(1000000);
-    expect(calculateSubticks(tick,terms.atomicResolution,-9,1000000).toNumber()).toBe(1000000);
+    const subticks = avax ? 100000 : 1000000;
+    expect(calculateSubticks(tick,terms.atomicResolution,-9,subticks).toNumber()).toBe(subticks);
   });
   test('only internal protective exits can use FLAT and cannot be replayed',async()=>{
     process.env[env]='true';
@@ -113,11 +123,11 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     }
     expect(client.placeOrderForMarket).toHaveBeenCalledTimes(2);
   });
-  if(link) test('no bundled LINK anchor: never infer a phase or borrow another market', async()=>{
+  if(recent) test('no bundled anchor: never infer a phase or borrow another market', async()=>{
     const empty={market,from:at-500*H,through:at,signals:[],yellows:[]};
     await expect(recoverSpotZone(market,at,{green:empty,purple:empty})).rejects.toThrow('cannot verify a prior Purple anchor');
   });
-  if(link) test.each(['long','short'])('Binance Spot LINK %s Purple with a complete Zone page',async direction=>{
+  if(recent) test.each(['long','short'])('Binance Spot %s Purple with a complete Zone page',async direction=>{
     const now=at+40000;
     jest.setSystemTime(now);
     const long=direction==='long';
@@ -127,7 +137,7 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
         close,closed:true,volume:1,quoteVolume:10};
     });
     const page={symbol,venue:'Binance Spot',interval:'1h',fetchedAt:iso(now),candles,hasMore:false} as const;
-    const read=jest.spyOn(linkSpotChartFeed,'page').mockResolvedValue(page);
+    const read=jest.spyOn(feed,'page').mockResolvedValue(page);
     const last=iso(Math.floor(at/(24*H))*24*H-1);
     const dailyRead=jest.spyOn(daily,'binanceDailyFractalHistory').mockResolvedValue({
       market,symbol,venue:'Binance Spot',interval:'1d',latestClosedCandleAt:last,stale:false,
@@ -137,11 +147,11 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     const data={...payload(at),frames,gaps:frames.map(()=>({left:8.5,right:11.5,width:3}))};
     const check=()=>green.readPurpleGapBreakSignal(market,data,[{timestamp:frames[1].t,direction}],true);
     await expect(check()).resolves.toMatchObject({direction,closedAt:at/1000,setup:'purple-green-trail'});
-    expect(dailyRead).toHaveBeenCalledWith('LINK-USD',false,'Binance Spot');
+    expect(dailyRead).toHaveBeenCalledWith(market,false,'Binance Spot');
     read.mockResolvedValueOnce({...page,candles:candles.slice(1)});
     await expect(check()).rejects.toThrow('Incomplete Spot history');
   });
-  if (!link) test('verified Zone archive includes costs and excludes interrupted trades',async()=>{
+  if (!recent) test('verified Zone archive includes costs and excludes interrupted trades',async()=>{
     jest.setSystemTime(at+H);
     const zone=readZoneRetestArchive(market);
     const sizing=retestSizing(market,await loadRetestMarketTerms(market),15,150);
@@ -162,7 +172,7 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
       dailyLevels:[{id:'D',type:'HIGH',price:price(119),confirmedAt:iso(at-H*2)}],
       setup:'purple-green-trail',gap:{lower:price(90),upper:price(119),candleTime:(at-2*H)/1000} };
     const correction=['correction','weak','small','restart','terms','noTrail','distance'].includes(scenario);
-    jest.spyOn(link?linkSpotChartFeed:doge?dogeSpotChartFeed:pepeSpotChartFeed,'page').mockResolvedValue({
+    jest.spyOn(feed,'page').mockResolvedValue({
       symbol,venue:'Binance Spot',interval:'1h',fetchedAt:iso(at),hasMore:false,
       candles:[{...payload(at).frames[15],time:(at-H)/1000,closeTime:at-1,closed:true,
         volume:2,quoteVolume:price(241),takerBuyVolume:1.2}]
@@ -198,27 +208,27 @@ describe.each([...OPTIONAL_ZONE_MARKETS])('%s optional Zone', market => {
     if(['loss','win'].includes(scenario))state.gapDailyEntry.atrPurpleParent={direction:'long',signalClosedAt:at-H*2,
       position:{createdAt:iso(at-H*2+1000),createdAtHeight:'12345'}};
     jest.setSystemTime(at-1000);monitor.entryContinuity.heartbeat();
-    jest.setSystemTime(at+40000);
+    jest.setSystemTime(at+70000);
     if(scenario==='restart'){
       monitor.entryContinuity=lease();monitor.entryContinuity.heartbeat();
       expect(monitor.entryContinuity.snapshot().resumedAfterRestart).toBe(false);
     }
     await monitor.checkGapDailyEntry(state,payload(at),{});
     expect(monitor.getStatus().gapDailyEntry.zoneEntryPolicy).toMatchObject({
-      correctionStart:link||doge?['atr-purple-line','purple-green-trail']:['atr-purple-line'],
+      correctionStart:recent||doge?['atr-purple-line','purple-green-trail']:['atr-purple-line'],
       impulse:spotEntrySetups(market)
     });
-    if(scenario==='weak'&&!link&&!doge)expect(state.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
+    if(scenario==='weak'&&!recent&&!doge)expect(state.gapDailyEntry.decision.outcome).toBe('ATR_BELOW_THRESHOLD');
     const expected=['restart','small','unknown','terms','noTrail','distance'].includes(scenario)?null:
-      scenario==='weak'?(link||doge?'purple-green-trail':null):
+      scenario==='weak'?(recent||doge?'purple-green-trail':null):
       correction?'atr-purple-line':
       link?(scenario==='impulse'?'atr-line':null):
-      doge?'green-line':scenario==='loss'?'atr-purple-plus-line':scenario==='impulse'?'atr-purple-line':null;
+      doge||trx?'green-line':scenario==='loss'?'atr-purple-plus-line':scenario==='impulse'?'atr-purple-line':null;
     if(!expected){ expect(orders.placeOrder).not.toHaveBeenCalled();return; }
     expect(orders.placeOrder).toHaveBeenCalledTimes(1);
     const order=orders.placeOrder.mock.calls[0][0];
     expect(order).toMatchObject({market,profile:'NO_TP',static_sl:price(118),take_profits:[],gap_daily_entry:{setup:expected}});
-    expect(Number(order.size)%step).toBe(0);
+    expect(Number(order.size)/step).toBeCloseTo(Math.round(Number(order.size)/step),8);
     expect(Number(order.size)).toBeGreaterThanOrEqual(step);
     expect(order.size*price(121)*.1).toBeLessThanOrEqual(150);
     expect(order.size*(price(121)-price(110)*.999)).toBeLessThanOrEqual(15.000001);

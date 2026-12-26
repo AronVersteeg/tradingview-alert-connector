@@ -1243,6 +1243,8 @@
           <a class="map-nav-tab" id="pairTabZec" href="/decentrader/map?source=open-v2-zec">ZEC</a>
           <a class="map-nav-tab" id="pairTabDoge" href="/decentrader/map?source=open-v2-doge">DOGE</a>
           <a class="map-nav-tab" id="pairTabLink" href="/decentrader/map?source=open-v2-link">LINK</a>
+          <a class="map-nav-tab" id="pairTabTrx" href="/decentrader/map?source=open-v2-trx">TRX</a>
+          <a class="map-nav-tab" id="pairTabAvax" href="/decentrader/map?source=open-v2-avax">AVAX</a>
         </nav>
       </div>
       <nav class="map-source-tabs" id="btcSourceTabs" aria-label="BTC data source">
@@ -1867,33 +1869,33 @@
     <footer id="note"></footer>
   </main>
 
-  <script defer src="/assets/btc-spot-chart/data.js?v=link-1"></script>
-  <script defer src="/assets/btc-spot-chart/fractals.js"></script>
+  <script defer src="/assets/btc-spot-chart/data.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/fractals.js?v=zone-7"></script>
   <script defer src="/assets/btc-spot-chart/hourly-fractal-boxes.js"></script>
-  <script defer src="/assets/btc-spot-chart/order-blocks.js?v=link-1"></script>
-  <script defer src="/assets/btc-spot-chart/gap-boxes.js?v=zone-history-1"></script>
-  <script defer src="/assets/btc-spot-chart/gap-weekly-breakouts.js?v=link-1"></script>
-  <script defer src="/assets/btc-spot-chart/futures-delta.js?v=link-1"></script>
-  <script defer src="/assets/btc-spot-chart/spot-poc.js?v=link-1"></script>
-  <script defer src="/assets/btc-spot-chart/intrusion-daily-breakouts.js"></script>
+  <script defer src="/assets/btc-spot-chart/order-blocks.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/gap-boxes.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/gap-weekly-breakouts.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/futures-delta.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/spot-poc.js?v=zone-7"></script>
+  <script defer src="/assets/btc-spot-chart/intrusion-daily-breakouts.js?v=zone-7"></script>
   <script defer src="/assets/btc-spot-chart/manual-levels.js"></script>
   <script defer src="/assets/btc-spot-chart/viewport.js"></script>
   <script defer src="/assets/btc-spot-chart/interactions.js"></script>
-  <script defer src="/assets/btc-spot-chart/chart.js?v=link-1"></script>
-  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=link-1"></script>
+  <script defer src="/assets/btc-spot-chart/chart.js?v=zone-7"></script>
+  <script type="module" src="/assets/btc-spot-chart/trade-replay.js?v=zone-7"></script>
   <script>
     const queryParams = new URLSearchParams(window.location.search);
     const requestedSource = queryParams.get('source');
-    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-link', 'open-v2-doge', 'open-v2-pepe', 'open-v2-gold', 'open-v2-silver']);
+    const openV2Sources = new Set(['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-link', 'open-v2-trx', 'open-v2-avax', 'open-v2-doge', 'open-v2-pepe', 'open-v2-gold', 'open-v2-silver']);
     const activeSource = openV2Sources.has(requestedSource) ? requestedSource : 'decentrader';
     const isOpenStudy = activeSource !== 'decentrader';
     const isOpenV2 = openV2Sources.has(activeSource);
-    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-link', 'open-v2-doge', 'open-v2-pepe'].includes(activeSource);
+    const hasNativeSpotChart = ['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-link', 'open-v2-trx', 'open-v2-avax', 'open-v2-doge', 'open-v2-pepe'].includes(activeSource);
     const openV2Asset = isOpenV2 && activeSource !== 'open-v2' ? activeSource.slice('open-v2-'.length).toUpperCase() : 'BTC';
-    const hasCompactPriceView = isOpenV2 && ['INJ', 'SOL', 'ZEC', 'WLD', 'IMX', 'CRV', 'ARB', 'LINK', 'DOGE', 'PEPE'].includes(openV2Asset);
-    const hasFinePriceView = isOpenV2 && ['WLD', 'IMX', 'CRV', 'ARB', 'LINK', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const hasCompactPriceView = isOpenV2 && ['INJ', 'SOL', 'ZEC', 'WLD', 'IMX', 'CRV', 'ARB', 'LINK', 'TRX', 'AVAX', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const hasFinePriceView = isOpenV2 && ['WLD', 'IMX', 'CRV', 'ARB', 'LINK', 'TRX', 'AVAX', 'DOGE', 'PEPE'].includes(openV2Asset);
     const hasIntrusionHistory = activeSource === 'decentrader' || isOpenV2;
-    const zoneOnly = ['LINK', 'DOGE', 'PEPE'].includes(openV2Asset);
+    const zoneOnly = ['LINK', 'TRX', 'AVAX', 'DOGE', 'PEPE'].includes(openV2Asset);
     const hasLiveTradePlan = !zoneOnly && activeSource !== 'open-v2';
     const openV2Market = openV2Asset === 'GOLD'
       ? 'PAXG-USD'
@@ -1955,6 +1957,8 @@
     const pairTabZec = document.getElementById('pairTabZec');
     const pairTabDoge = document.getElementById('pairTabDoge');
     const pairTabLink = document.getElementById('pairTabLink');
+    const pairTabTrx = document.getElementById('pairTabTrx');
+    const pairTabAvax = document.getElementById('pairTabAvax');
     const btcSourceTabs = document.getElementById('btcSourceTabs');
     const sourceTabDecentrader = document.getElementById('sourceTabDecentrader');
     const sourceTabOpenV2 = document.getElementById('sourceTabOpenV2');
@@ -2101,11 +2105,15 @@
     pairTabZec?.classList.toggle('is-active', activePair === 'ZEC');
     pairTabDoge?.classList.toggle('is-active', activePair === 'DOGE');
     pairTabLink?.classList.toggle('is-active', activePair === 'LINK');
+    pairTabTrx?.classList.toggle('is-active', activePair === 'TRX');
+    pairTabAvax?.classList.toggle('is-active', activePair === 'AVAX');
     pairTabBtc?.setAttribute('aria-current', activePair === 'BTC' ? 'page' : 'false');
     pairTabEth?.setAttribute('aria-current', activePair === 'ETH' ? 'page' : 'false');
     pairTabZec?.setAttribute('aria-current', activePair === 'ZEC' ? 'page' : 'false');
     pairTabDoge?.setAttribute('aria-current', activePair === 'DOGE' ? 'page' : 'false');
     pairTabLink?.setAttribute('aria-current', activePair === 'LINK' ? 'page' : 'false');
+    pairTabTrx?.setAttribute('aria-current', activePair === 'TRX' ? 'page' : 'false');
+    pairTabAvax?.setAttribute('aria-current', activePair === 'AVAX' ? 'page' : 'false');
     if (btcSourceTabs) btcSourceTabs.hidden = activePair !== 'BTC';
     const manualOverrideMarket = isOpenV2 ? openV2Market : 'BTC-USD';
     if (manualOverrideCard) manualOverrideCard.hidden = zoneOnly;
@@ -2142,7 +2150,7 @@
 
     function money(value) {
       if (!Number.isFinite(Number(value))) return '-';
-      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : openV2Asset === 'LINK' ? 3 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : openV2Asset === 'TRX' ? 5 : ['LINK', 'AVAX'].includes(openV2Asset) ? 3 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
       return '$' + Number(value).toLocaleString('en-US', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -2152,7 +2160,7 @@
     function priceLevel(value) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed)) return '-';
-      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : openV2Asset === 'LINK' ? 3 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
+      const decimals = zoneOnly ? (openV2Asset === 'PEPE' ? 10 : openV2Asset === 'TRX' ? 5 : ['LINK', 'AVAX'].includes(openV2Asset) ? 3 : 6) : hasFinePriceView ? 4 : ['INJ', 'SOL', 'ZEC', 'GOLD', 'SILVER'].includes(openV2Asset) ? 2 : 0;
       return parsed.toLocaleString('nl-NL', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -4457,6 +4465,8 @@
       if (isOpenV2 && openV2Asset === 'CRV') return 0.001;
       if (isOpenV2 && openV2Asset === 'ARB') return 0.002;
       if (isOpenV2 && openV2Asset === 'LINK') return 0.01;
+      if (isOpenV2 && openV2Asset === 'TRX') return 0.0001;
+      if (isOpenV2 && openV2Asset === 'AVAX') return 0.2;
       if (isOpenV2 && openV2Asset === 'DOGE') return 0.0002;
       if (isOpenV2 && openV2Asset === 'PEPE') return 0.000000005;
       if (isOpenV2 && openV2Asset === 'SOL') return 0.1;
@@ -4471,7 +4481,7 @@
         if (span > 1) return 0.01;
         return 0.002;
       }
-      if (isOpenV2 && ['CRV', 'ARB', 'LINK', 'DOGE', 'PEPE'].includes(openV2Asset)) {
+      if (isOpenV2 && ['CRV', 'ARB', 'LINK', 'TRX', 'AVAX', 'DOGE', 'PEPE'].includes(openV2Asset)) {
         if (span > 4) return 0.02;
         if (span > 1) return 0.01;
         return liquiditySourcePriceStep();
@@ -6333,8 +6343,8 @@
         loaded = await fetchLocalPayload();
       }
       const nextPayload = loaded.payload;
-      if (openV2Asset === 'LINK' && nextPayload?.source?.market !== openV2Market) {
-        throw new Error('LINK-USD: onverwachte markt in de Spot-bron');
+      if (['LINK', 'TRX', 'AVAX'].includes(openV2Asset) && nextPayload?.source?.market !== openV2Market) {
+        throw new Error(openV2Market + ': onverwachte markt in de Spot-bron');
       }
       payload = nextPayload;
       publishBtcSpotGapTimeline();

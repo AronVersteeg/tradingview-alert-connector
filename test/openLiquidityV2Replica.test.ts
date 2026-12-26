@@ -14,6 +14,20 @@ import {
 import * as binanceHttp from '../src/services/binanceHttp';
 import * as observationArchive from '../src/services/liquidityObservationArchive';
 import { reconstructReplicaIntrusions } from '../src/services/openLiquidityV2EthTradeMonitor';
+import { PURPLE_LINE_SETUPS } from '../src/services/purpleLineSetup';
+
+test('only AVAX extends closed Spot recovery beyond 500 hours and remains bounded on append', async () => {
+  const rows = Array.from({ length: 722 }, (_, i) => candle(1704067200000 + i * 3600000, 6, 6.1, 5.9, 6));
+  for (const market of ['AVAX-USD', 'LINK-USD'] as const) {
+    const { modelVersion, priceStepUsd } = PURPLE_LINE_SETUPS[market];
+    const replay = await IncrementalReplicaReplay.create(rows.slice(0, -1), { modelVersion, priceStepUsd, frameLimit: 999 });
+    const limit = market === 'AVAX-USD' ? 720 : 500;
+    expect(replay.snapshots).toHaveLength(limit);
+    replay.append(rows[721]);
+    expect(replay.snapshots).toHaveLength(limit);
+    expect(Date.parse(replay.snapshots[0].effectiveAt)).toBe(rows[722 - limit].timestampMs);
+  }
+});
 
 function candle(
   timestampMs: number,

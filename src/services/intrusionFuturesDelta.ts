@@ -12,7 +12,7 @@ export type FuturesDeltaCandle = {
 export type FuturesDeltaRead = { hour: number; status: 'ok'; candle: FuturesDeltaCandle } |
   { hour: number; status: 'pending' | 'unavailable'; retryAt: string; error?: string };
 
-type FuturesDeltaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'LINKUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
+type FuturesDeltaSymbol = 'BTCUSDT' | 'ETHUSDT' | 'INJUSDT' | 'SOLUSDT' | 'ZECUSDT' | 'WLDUSDT' | 'IMXUSDT' | 'CRVUSDT' | 'ARBUSDT' | 'LINKUSDT' | 'TRXUSDT' | 'AVAXUSDT' | 'DOGEUSDT' | 'PEPEUSDT';
 
 function historyFile(symbol: FuturesDeltaSymbol): string {
   const dom = String(process.env.DECENTRALIZED_DOM_HISTORY_DIR || '').trim();
@@ -58,7 +58,7 @@ export class IntrusionFuturesDeltaFeed {
   private persistenceDisabled = false;
   private readonly file: () => string;
   constructor(readonly symbol: FuturesDeltaSymbol, file?: () => string) {
-    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol)) throw new Error('Unsupported Futures delta symbol.');
+    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'TRXUSDT', 'AVAXUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol)) throw new Error('Unsupported Futures delta symbol.');
     this.file = file || (() => historyFile(symbol));
   }
 
@@ -147,5 +147,7 @@ export const imxIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('IMXUS
 export const crvIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('CRVUSDT');
 export const arbIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('ARBUSDT');
 export const linkIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('LINKUSDT');
+export const trxIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('TRXUSDT');
+export const avaxIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('AVAXUSDT');
 export const dogeIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('DOGEUSDT');
 export const pepeIntrusionFuturesDeltaFeed = new IntrusionFuturesDeltaFeed('PEPEUSDT');

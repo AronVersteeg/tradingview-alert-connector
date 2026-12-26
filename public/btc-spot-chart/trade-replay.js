@@ -1,13 +1,13 @@
 import { actualResults, executionLink, setupMode, sameSizeBeforeFunding } from './retest-comparison.mjs?v=separate-1';
 
 const root = document.getElementById('btcTradeReplay');
-const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-link', 'LINK-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
+const markets = new Map([['open-v2', 'BTC-USD'], ['open-v2-eth', 'ETH-USD'], ['open-v2-inj', 'INJ-USD'], ['open-v2-sol', 'SOL-USD'], ['open-v2-zec', 'ZEC-USD'], ['open-v2-wld', 'WLD-USD'], ['open-v2-imx', 'IMX-USD'], ['open-v2-crv', 'CRV-USD'], ['open-v2-arb', 'ARB-USD'], ['open-v2-link', 'LINK-USD'], ['open-v2-trx', 'TRX-USD'], ['open-v2-avax', 'AVAX-USD'], ['open-v2-doge', 'DOGE-USD'], ['open-v2-pepe', 'PEPE-USD']]);
 const market = markets.get(new URLSearchParams(location.search).get('source'));
 if (root && market) init(market);
 
 function init(market) {
   const asset = market.split('-')[0];
-  const zoneOnly = asset === 'LINK' || asset === 'DOGE' || asset === 'PEPE';
+  const zoneOnly = ['LINK', 'TRX', 'AVAX'].includes(asset) || asset === 'DOGE' || asset === 'PEPE';
   root.hidden = false;
   const el = id => document.getElementById(`btcReplay${id}`);
   const title = el('Title'), strategySwitch = el('Strategy');
@@ -31,7 +31,7 @@ function init(market) {
   const exitYear = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', year: 'numeric' });
   const clock = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
   const day = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', month: 'short', day: 'numeric' });
-  const priceDigits = asset === 'PEPE' ? 10 : asset === 'DOGE' ? 6 : asset === 'BTC' ? 2 : asset === 'LINK' ? 3 : 4;
+  const priceDigits = asset === 'PEPE' ? 10 : asset === 'DOGE' ? 6 : asset === 'BTC' ? 2 : asset === 'TRX' ? 5 : ['LINK', 'AVAX'].includes(asset) ? 3 : 4;
   const price = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: priceDigits });
   const pnlMoney = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', signDisplay: 'exceptZero' });
   const feePercent = new Intl.NumberFormat('nl-NL', { style: 'percent', maximumFractionDigits: 3 });
@@ -51,11 +51,11 @@ function init(market) {
     'atr-purple-plus': { name: 'ATR Purple +', color: '#376cce' }, combo: { name: 'Combi', color: '#f4dca7' }, zone: { name: 'Zone', color: '#81caf0' } };
   const comboPresets = {
     BTC: 'atr-purple-plus,atr-purple,atr', ZEC: 'atr-purple,green,atr-purple-plus',
-    LINK: 'atr,purple', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
+    TRX: 'green,purple', AVAX: 'atr-purple,atr,atr-purple-plus', LINK: 'atr,purple', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'green,purple', CRV: 'atr,purple', SOL: 'atr,purple', WLD: 'atr-purple-plus,green,atr-purple',
     IMX: 'atr,green', ETH: 'atr-purple-plus,atr-purple', INJ: 'atr-purple-plus,atr-purple'
   };
   const zonePresets = { BTC: 'atr', ETH: 'atr', ZEC: 'purple', WLD: 'atr,purple', IMX: 'green,purple',
-    CRV: 'purple', LINK: 'atr', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'atr-purple,atr', SOL: 'atr-purple-plus,atr-purple,atr', INJ: 'purple' };
+    CRV: 'purple', TRX: 'green', AVAX: 'atr-purple,atr,atr-purple-plus', LINK: 'atr', DOGE: 'green,purple', PEPE: 'atr-purple-plus,atr-purple', ARB: 'atr-purple,atr', SOL: 'atr-purple-plus,atr-purple,atr', INJ: 'purple' };
   const selections = { combo: comboPresets[asset], zone: zonePresets[asset] };
   const usesModes = value => value === 'combo' || value === 'zone';
   const strategyName = () => strategies[strategy].name;

@@ -14,6 +14,8 @@
     CRVUSDT: 'binance-spot-crv-liquidation-cohorts-v2.1',
     ARBUSDT: 'binance-spot-arb-liquidation-cohorts-v2.1',
     LINKUSDT: 'binance-spot-link-liquidation-cohorts-v2.1',
+    TRXUSDT: 'binance-spot-trx-liquidation-cohorts-v2.1',
+    AVAXUSDT: 'binance-spot-avax-liquidation-cohorts-v2.1',
     DOGEUSDT: 'binance-spot-doge-liquidation-cohorts-v2.1',
     PEPEUSDT: 'binance-spot-pepe-liquidation-cohorts-v2.1'
   });

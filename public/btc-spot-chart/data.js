@@ -14,7 +14,7 @@
 
   function streamCandle(message, symbol = 'BTCUSDT') {
     const k = message && message.k;
-    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || !k || message.e !== 'kline' || message.s !== symbol || k.s !== symbol ||
+    if (!['BTCUSDT', 'ETHUSDT', 'INJUSDT', 'SOLUSDT', 'ZECUSDT', 'WLDUSDT', 'IMXUSDT', 'CRVUSDT', 'ARBUSDT', 'LINKUSDT', 'TRXUSDT', 'AVAXUSDT', 'DOGEUSDT', 'PEPEUSDT'].includes(symbol) || !k || message.e !== 'kline' || message.s !== symbol || k.s !== symbol ||
       k.i !== '1h' || typeof k.x !== 'boolean' || !Number.isSafeInteger(k.t) ||
       k.T !== k.t + HOUR * 1000 - 1 || !Number.isFinite(message.E)) return null;
     const buy = typeof k.V === 'number' || (typeof k.V === 'string' && k.V.trim()) ? Number(k.V) : NaN;
