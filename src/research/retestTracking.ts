@@ -2,7 +2,7 @@ import { fetchDydxHourlyCandlesForMarket } from '../services/decentraderGapMonit
 import type { PurpleLineMarket } from '../services/purpleLineSetup';
 import { readRecentContinuation } from './greenContinuation';
 import { retestFractalRows, type RetestPolicy, type RetestSignal, type RetestSkip } from './greenRetest';
-import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, extendRetestHistory, readRetestHistory, recentAtrRetest, retestOverlapMatches,
+import { buildAtrPurplePlusWithHistory, buildGreenRetestWithHistory, extendRetestHistory, readDashboardRetestHistory, recentAtrRetest, retestOverlapMatches,
   type RetestMode, type RetestSeries } from './greenRetestHistory';
 import { filterGreenContinuation } from '../services/greenContinuationRule';
 import { readTrackingArchive, type TrackingArchive } from './retestTrackingArchive';
@@ -42,7 +42,7 @@ export function resolveTrackingReplay(archive: Series, recent?: Series, tail?: T
 export function readTrackingBaseline(market: PurpleLineMarket) {
   const tail = readTrackingArchive(market);
   const read = (extension?: TrackingArchive) => Object.fromEntries(modes.map(mode => {
-    const row = readRetestHistory(market, mode, extension);
+    const row = readDashboardRetestHistory(market, mode, extension);
     if (!row) throw new Error(`${market} ${mode} archive unavailable.`);
     return [mode, row];
   })) as Series;

@@ -188,6 +188,12 @@ function readTrackingGreen(market: PurpleLineMarket, tail: TrackingArchive) {
 }
 
 export function readRetestHistory(market: PurpleLineMarket, strategy: RetestMode, tail?: TrackingArchive): Series | undefined {
+  // Live zone recovery and Green continuation must keep using recent Spot only for LINK.
+  if (market === 'LINK-USD') return;
+  return readDashboardRetestHistory(market, strategy, tail);
+}
+
+export function readDashboardRetestHistory(market: PurpleLineMarket, strategy: RetestMode, tail?: TrackingArchive): Series | undefined {
   const green = tail ? readTrackingGreen(market, tail) : readGreenHistory(market);
   if (strategy === 'green' || !green) return green;
   try {

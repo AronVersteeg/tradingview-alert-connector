@@ -10,7 +10,7 @@ type Box = [number, number, number, number];
 // A missing hour is never bridged, and the active chart always owns the overlap.
 export async function readSpotZoneGeometry(market: string, directory: string, now: number) {
   const setup = purpleLineSetupForMarket(market);
-  if (!setup || !['BTC-USD', 'ETH-USD', 'ZEC-USD', 'DOGE-USD'].includes(market)) return;
+  if (!setup || !['BTC-USD', 'ETH-USD', 'ZEC-USD', 'LINK-USD', 'DOGE-USD'].includes(market)) return;
   const { symbol, priceStepUsd, modelVersion, asset } = setup;
   const name = path.join(process.cwd(), 'research-data', asset.toLowerCase() + '-zone-gaps.json');
   const data = JSON.parse(await fs.promises.readFile(name, 'utf8'));

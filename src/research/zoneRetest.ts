@@ -2,7 +2,7 @@ import { isOptionalZoneMarket } from '../services/paperMarkets';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PURPLE_LINE_SETUPS, type PurpleLineMarket } from '../services/purpleLineSetup';
-import { readRetestHistory } from './greenRetestHistory';
+import { readDashboardRetestHistory } from './greenRetestHistory';
 import { readZoneRetestTrackingArchive } from './retestTrackingArchive';
 import { resolveTrackingReplay, type TrackingReplay } from './retestTracking';
 
@@ -34,7 +34,7 @@ export function readZoneRetestTracking(market: PurpleLineMarket, z: ZoneRetestAr
   const tail = isOptionalZoneMarket(market) ? undefined : readZoneRetestTrackingArchive(market);
   if (!isOptionalZoneMarket(market) && tail?.through !== z.through) throw new Error('Zone and dYdX snapshot coverage diverge.');
   const read = (mode: 'green' | 'purple' | 'atr' | 'atr-purple') => {
-    const data = readRetestHistory(market, mode, tail);
+    const data = readDashboardRetestHistory(market, mode, tail);
     if (!data || data.context.from !== z.from || data.context.through !== z.through) throw new Error('Spot signals not aligned.');
     return data;
   };

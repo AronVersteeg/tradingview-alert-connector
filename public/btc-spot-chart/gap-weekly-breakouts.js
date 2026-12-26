@@ -111,6 +111,7 @@
     paneViews() { return [this.view]; }
     setData(signals) { this.signals = signals; this.requestUpdate?.(); }
     setOmittedLineTimes(times) { this.omittedLineTimes = times; this.requestUpdate?.(); }
+    setOutlineTimes(times) { this.outlineTimes = times; this.requestUpdate?.(); }
     setVisible(visible) { this.visible = Boolean(visible); this.requestUpdate?.(); }
     coordinateForSignal(signal) { return this.chart.timeScale().timeToCoordinate(signal.time); }
     draw(target) {
@@ -123,6 +124,7 @@
           const x = this.coordinateForSignal(signal);
           if (x === null || x < 0 || x > width) continue;
           const crisp = Math.floor(x) + .5;
+          if (this.outlineTimes) ctx.lineWidth = this.outlineTimes.has(signal.time) ? 5 : this.lineWidth;
           ctx.beginPath(); ctx.moveTo(crisp, 0); ctx.lineTo(crisp, height); ctx.stroke();
         }
         ctx.restore();

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const source = new URLSearchParams(location.search).get('source');
-  if (!['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-doge', 'open-v2-pepe'].includes(source)) return;
+  if (!['open-v2', 'open-v2-eth', 'open-v2-inj', 'open-v2-sol', 'open-v2-zec', 'open-v2-wld', 'open-v2-imx', 'open-v2-crv', 'open-v2-arb', 'open-v2-link', 'open-v2-doge', 'open-v2-pepe'].includes(source)) return;
   const asset = source === 'open-v2' ? 'btc' : source.slice('open-v2-'.length);
   const baseAsset = asset.toUpperCase();
   const symbol = `${baseAsset}USDT`, market = `${baseAsset}-USD`;
@@ -35,7 +35,7 @@
   const byId = (id) => document.getElementById(id);
   const api = `/open-liquidity/v2/${asset}-spot-candles`;
   const streamUrls = [443, 9443].map(port => `wss://stream.binance.com:${port}/ws/${symbol.toLowerCase()}@kline_1h`);
-  const priceDigits = asset === 'pepe' ? 10 : asset === 'doge' ? 6 : ['wld', 'imx', 'crv', 'arb'].includes(asset) ? 4 : asset === 'inj' ? 3 : 2;
+  const priceDigits = asset === 'pepe' ? 10 : asset === 'doge' ? 6 : ['wld', 'imx', 'crv', 'arb'].includes(asset) ? 4 : ['inj', 'link'].includes(asset) ? 3 : 2;
   const minPriceMove = 10 ** -priceDigits;
   const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
   let zone = 'Europe/Amsterdam';
@@ -50,7 +50,7 @@
   let hourlyBoxLayer, hourlyBoxModel;
   let orderBlockLayer, orderBlockModel, orderBlockHistoryTimer;
   let gapLayer, gapTimeline = window.BTC_SPOT_GAP_TIMELINE, gapModel;
-  const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb', 'doge', 'pepe'].includes(asset) ? byId('spotChartZones') : null;
+  const zonesToggle = ['btc', 'eth', 'zec', 'wld', 'imx', 'crv', 'arb', 'link', 'doge', 'pepe'].includes(asset) ? byId('spotChartZones') : null;
   const zoneLight = zonesToggle ? byId('spotChartZoneLight') : null;
   if (zonesToggle) zonesToggle.parentElement.hidden = false;
   if (zoneLight) zoneLight.hidden = false;
@@ -75,6 +75,19 @@
   let retestCandleCloses = new Map();
   let retestSizing = { sizingBudget: '15', sizingEquity: '150', sizingPolicy: 'risk-and-collateral' };
   for (const overlay of retestLineOverlays) { overlay.retryAt = 0; overlay.through = 0; }
+  const atrPurpleLines = retestLineOverlays.find(overlay => overlay.mode === 'atr-purple');
+  for (const overlay of [purpleRetestLines, atrPurpleLines]) {
+    const key = `spotChart:${market}:${overlay.mode}`;
+    const toggle = byId(overlay.toggle);
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === '0' || saved === '1') toggle.checked = saved === '1';
+    } catch { /* Storage may be disabled in an embedded chart. */ }
+    byId(overlay.status).hidden = !toggle.checked;
+    toggle.addEventListener('change', () => {
+      try { localStorage.setItem(key, toggle.checked ? '1' : '0'); } catch { /* Session only. */ }
+    });
+  }
   const deltaRecords = new Map();
   let deltaPending, deltaController, deltaLastRequestAt = 0;
   const pocRecords = new Map();
@@ -481,6 +494,12 @@
 
   function syncRetestTimeLabels() {
     if (!retestTimeLabels) return;
+    // Both layers stay on the same candle. Purple surrounds the narrower pink stroke.
+    const pinkTimes = byId(atrPurpleLines.toggle).checked
+      ? new Set(atrPurpleLines.markers?.map(marker => marker.time)) : undefined;
+    for (const layer of [purpleRetestLines.layer, purpleRetestLines.lossLayer, purpleRetestLines.pendingLayer]) {
+      layer.setOutlineTimes(pinkTimes);
+    }
     const byTime = new Map();
     for (const overlay of retestLineOverlays) {
       if (!byId(overlay.toggle).checked) continue;

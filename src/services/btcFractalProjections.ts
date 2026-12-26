@@ -84,5 +84,6 @@ export const wldFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, 
 export const imxFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'IMX-USD');
 export const crvFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'CRV-USD');
 export const arbFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'ARB-USD');
+export const linkFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'LINK-USD');
 export const dogeFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'DOGE-USD');
 export const pepeFractalProjectionFeed = new BtcFractalProjectionFeed(undefined, undefined, undefined, 'PEPE-USD');

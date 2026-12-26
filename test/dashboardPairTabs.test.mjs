@@ -1,8 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 
-test('main dashboard offers only the three live pairs and DOGE observation', () => {
+test('coincident Purple retains an outline without moving or widening other hours', () => {
+  const { GapWeeklyBreakoutPrimitive } = createRequire(import.meta.url)('../public/btc-spot-chart/gap-weekly-breakouts.js');
+  const line = new GapWeeklyBreakoutPrimitive('#ba68c8');
+  line.attached({ chart: { timeScale: () => ({ timeToCoordinate: time => time }) } });
+  line.setData([{ time: 10 }, { time: 20 }]);
+  const strokes = [];
+  const context = new Proxy({ moveTo(x) { strokes.push([x, this.lineWidth]); } },
+    { get: (target, key) => target[key] ?? (() => {}) });
+  const target = { useMediaCoordinateSpace: draw => draw({ context, mediaSize: { width: 100, height: 100 } }) };
+  line.setOutlineTimes(new Set([10]));
+  line.draw(target);
+  line.setOutlineTimes(undefined);
+  line.draw(target);
+  assert.deepEqual(strokes, [[10.5, 5], [20.5, 1], [10.5, 1], [20.5, 1]]);
+});
+
+test('main dashboard offers the five Zone tabs and all Retest modes', () => {
   const page = readFileSync(new URL('../public/decentrader_liquidity_timelapse.html', import.meta.url), 'utf8');
   const nav = page.match(/<nav class="map-nav-tabs"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(nav);
@@ -12,9 +29,13 @@ test('main dashboard offers only the three live pairs and DOGE observation', () 
     ['pairTabEth', '/decentrader/map?source=open-v2-eth', 'ETH'],
     ['pairTabZec', '/decentrader/map?source=open-v2-zec', 'ZEC'],
     ['pairTabDoge', '/decentrader/map?source=open-v2-doge', 'DOGE'],
+    ['pairTabLink', '/decentrader/map?source=open-v2-link', 'LINK'],
   ]);
-  assert.match(page, /trade-replay\.js\?v=actual-1/);
+  assert.match(page, /trade-replay\.js\?v=link-1/);
   assert.deepEqual([...page.matchAll(/name="retest-strategy" value="([^"]+)"/g)].map(match => match[1]),
-    ['green', 'purple', 'atr', 'atr-purple', 'atr-purple-plus', 'combo', 'zone']);
+    ['green', 'purple', 'purple-flex', 'atr', 'atr-purple', 'atr-purple-plus', 'combo', 'zone']);
   assert.match(page, /id="btcReplayActual"/);
+  assert.match(page, /id="spotChartIntrusionDailyBreaks" checked/);
+  assert.match(page, /id="spotChartAtrPurple" checked/);
+  assert.doesNotMatch(page, /id="spotChartPurpleFlex" checked/);
 });

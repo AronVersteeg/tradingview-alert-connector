@@ -28,7 +28,7 @@ export const ARCHIVED_PURPLE_LINE_SETUPS = {
     enabledEnv: 'OPEN_LIQUIDITY_V2_ZEC_GAP_DAILY_ENTRY_ENABLED' }
 } as const;
 
-// LINK starts from verified recent Spot history only; no bundled Retest baseline.
+// LINK's bundled history is dashboard-only, never an anchor for live entries.
 export const PURPLE_LINE_SETUPS = {
   ...ARCHIVED_PURPLE_LINE_SETUPS,
   'LINK-USD': { asset: 'LINK', symbol: 'LINKUSDT', priceStepUsd: 0.01,

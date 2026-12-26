@@ -2,7 +2,7 @@ import { parseEntryModes, type AutomaticEntryMode } from '../services/entryModeS
 import { filterGreenContinuation } from '../services/greenContinuationRule';
 import type { PurpleLineMarket } from '../services/purpleLineSetup';
 import { GREEN_RETEST_RISK_USD, greenRetestCandles, simulateGreenRetest } from './greenRetest';
-import { readRetestHistory } from './greenRetestHistory';
+import { readDashboardRetestHistory } from './greenRetestHistory';
 import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from './retestCosts';
 import type { retestSizing } from './retestSizing';
 import type { TrackingReplay } from './retestTracking';
@@ -21,10 +21,10 @@ export function parseComboRetestModes(value: unknown, minimum = 2): AutomaticEnt
 
 export function buildComboRetest(market: PurpleLineMarket, modes: readonly AutomaticEntryMode[],
   sizing?: ReturnType<typeof retestSizing>, tracked?: TrackingReplay, zone?: ZoneRetestArchive) {
-  const green = tracked?.series.green ?? readRetestHistory(market, 'green');
-  const purple = tracked?.series.purple ?? readRetestHistory(market, 'purple');
-  const atr = tracked?.series.atr ?? readRetestHistory(market, 'atr');
-  const atrPurple = tracked?.series['atr-purple'] ?? readRetestHistory(market, 'atr-purple');
+  const green = tracked?.series.green ?? readDashboardRetestHistory(market, 'green');
+  const purple = tracked?.series.purple ?? readDashboardRetestHistory(market, 'purple');
+  const atr = tracked?.series.atr ?? readDashboardRetestHistory(market, 'atr');
+  const atrPurple = tracked?.series['atr-purple'] ?? readDashboardRetestHistory(market, 'atr-purple');
   const funding = readRetestFunding(market, tracked?.tail);
   if (!green || !purple || !atr || !atrPurple || !funding) throw new Error('Combination archive unavailable.');
 

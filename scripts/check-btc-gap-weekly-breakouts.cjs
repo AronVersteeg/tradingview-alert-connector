@@ -170,8 +170,8 @@ function pocPixels(buffer, cross) {
       await page.waitForFunction(() => window.btcSpotChart?.getGapDailyBreakouts()?.signals.length === 1);
       assert.equal(await page.locator('#spotChartGapWeeklyBreaks').isChecked(), false);
       assert.equal(await page.locator('#spotChartGapDailyBreaks').isChecked(), false);
-      assert.equal(await page.locator('#spotChartIntrusionDailyBreaks').isChecked(), false);
-      await page.locator('#spotChartIntrusionDailyBreaks').check();
+      assert.equal(await page.locator('#spotChartIntrusionDailyBreaks').isChecked(), true);
+      assert.equal(await page.locator('#spotChartAtrPurple').isChecked(), true);
       await page.waitForFunction(() => window.btcSpotChart?.getIntrusionDailyBreakouts()?.signals.length === 1);
       assert.equal(await page.locator('#spotChartIntrusionDailyBreaks').isChecked(), true);
       let state = await page.evaluate(() => window.btcSpotChart.getGapWeeklyBreakouts());

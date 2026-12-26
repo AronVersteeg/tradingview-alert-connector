@@ -21,7 +21,7 @@ import { DYDX_RETEST_TAKER_RATE, estimateRetestCosts, readRetestFunding } from '
 import { greenContinuationMarkers, readRecentContinuation } from '../research/greenContinuation';
 import { buildPurpleFlexRetest, buildTrackedSingleRetest, expectedClosedThrough, readTrackingReplay } from '../research/retestTracking';
 import { resolveSpotZoneContext } from '../research/spotZoneContext';
-import { readRetestHistory } from '../research/greenRetestHistory';
+import { readDashboardRetestHistory } from '../research/greenRetestHistory';
 import { readTrackingArchive } from '../research/retestTrackingArchive';
 import { spotZoneMarkets, type SpotZoneMarket } from '../services/btcZoneEntryFilter';
 import { PURPLE_LINE_SETUPS, purpleLineSetupForMarket, type PurpleLineMarket } from '../services/purpleLineSetup';
@@ -1033,7 +1033,7 @@ function getSpotZoneResult(market: SpotZoneMarket, symbol: string): Promise<Spot
   }
   const task = Promise.resolve().then(async () => {
     const tail = readTrackingArchive(market);
-    const archive = (tail && readRetestHistory(market, 'purple', tail) || readRetestHistory(market, 'purple'))?.context;
+    const archive = (tail && readDashboardRetestHistory(market, 'purple', tail) || readDashboardRetestHistory(market, 'purple'))?.context;
     if (!archive || archive.market !== market) throw new Error('Verified Spot zone archive unavailable.');
     let recent: typeof archive | undefined;
     try {

@@ -23,10 +23,20 @@ const entries = (build: (mode: RetestMode) => RetestSeries) =>
 const mids = [717.0725, 721.235, 724.365, 719.465, 724.595, 713.9475, 692.17];
 const dydx = mids.slice(0, -1).map((open, i) => row(archiveThrough + i * HOUR, open, mids[i + 1]));
 
-test('all nine research snapshots and funding advance without changing the execution archive', () => {
+test('dashboard history and funding use the correct cutoff without changing the execution archive', () => {
+  let extensions = 0;
   for (const ticker of Object.keys(ARCHIVED_PURPLE_LINE_SETUPS) as PurpleLineMarket[]) {
     const execution = readRetestHistory(ticker, 'green')!;
     const { archive, tail } = readTrackingBaseline(ticker);
+    if (ticker === 'DOGE-USD' || ticker === 'PEPE-USD') {
+      const through = Date.UTC(2026, 11, 14, 9);
+      expect(tail).toBeUndefined();
+      expect(execution.context.through).toBe(through);
+      for (const mode of modes) expect(archive[mode].context.through).toBe(through);
+      expect(readRetestFunding(ticker)?.lastHour).toBe(through - HOUR);
+      continue;
+    }
+    extensions++;
     expect(tail?.revision).toMatch(/^[a-f0-9]{20}$/);
     expect(archive.green.context.through).toBe(archiveThrough);
     expect(execution.context.through).toBe(tail!.baseThrough);
@@ -34,6 +44,7 @@ test('all nine research snapshots and funding advance without changing the execu
     expect(readRetestFunding(ticker, tail)?.lastHour).toBe(archiveThrough - HOUR);
     for (const mode of modes) expect(archive[mode].context.through).toBe(archiveThrough);
   }
+  expect(extensions).toBe(9);
 });
 
 test('does not bridge the original 23-hour gap or accept a conflicting overlap', () => {
