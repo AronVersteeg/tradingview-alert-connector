@@ -249,17 +249,17 @@ export type ReplicaSnapshot = {
   gap: ReplicaGap | null;
 };
 
+function compactFrame(snapshot: ReplicaSnapshot, latest: boolean): void {
+  snapshot.displayZoneCount = Math.max(
+    0,
+    Math.trunc(finite(snapshot.displayZoneCount) || snapshot.zones?.length || 0)
+  );
+  // The compact seed/delta timeline already contains every historical bin.
+  if (!latest) snapshot.zones = [];
+}
+
 function compactReplicaHistoryInPlace(snapshots: ReplicaSnapshot[]): ReplicaSnapshot[] {
-  const latestIndex = snapshots.length - 1;
-  snapshots.forEach((snapshot, index) => {
-    snapshot.displayZoneCount = Math.max(
-      0,
-      Math.trunc(finite(snapshot.displayZoneCount) || snapshot.zones?.length || 0)
-    );
-    // The compact seed/delta timeline already contains every historical bin.
-    // Only the latest frame needs expanded zones for current TP/map summaries.
-    if (index !== latestIndex) snapshot.zones = [];
-  });
+  snapshots.forEach((snapshot, index) => compactFrame(snapshot, index === snapshots.length - 1));
   return snapshots;
 }
 
@@ -443,46 +443,51 @@ function selectDisplayZones(
 }
 
 function sweepBins(bins: Map<string, ActiveBin>, candle: SpotCandle, priceStepUsd: number): void {
-  for (const [key, bin] of bins) {
+  for (const bin of bins.values()) {
     if (bin.side === 'L') {
       if (candle.low <= bin.price - priceStepUsd / 2) {
-        bins.delete(key);
+        bins.delete(binKey(bin.side, bin.leverage, bin.price));
       } else if (candle.low <= bin.price + priceStepUsd / 2) {
         bin.cohorts = bin.cohorts.filter((cohort) => candle.low > cohort.rawPrice);
       }
     } else if (candle.high >= bin.price + priceStepUsd / 2) {
-      bins.delete(key);
+      bins.delete(binKey(bin.side, bin.leverage, bin.price));
     } else if (candle.high >= bin.price - priceStepUsd / 2) {
       bin.cohorts = bin.cohorts.filter((cohort) => candle.high < cohort.rawPrice);
     }
-    if (!bin.cohorts.length) bins.delete(key);
+    if (!bin.cohorts.length) bins.delete(binKey(bin.side, bin.leverage, bin.price));
   }
 }
 
 function expireBirths(
   bins: Map<string, ActiveBin>,
-  birthKeysByIndex: Map<number, string[]>,
-  expiredIndex: number
+  birthPrices: Map<number, number>,
+  expiredIndex: number,
+  priceStepUsd: number
 ): void {
   if (expiredIndex < 0) return;
-  for (const key of birthKeysByIndex.get(expiredIndex) || []) {
+  // Keep the original, unrounded OHLC4 instead of six key strings per hour.
+  const price = birthPrices.get(expiredIndex);
+  if (price === undefined) throw new Error('Missing cohort birth price for expiry.');
+  for (const level of cohortLevelsForOhlc4(price, priceStepUsd)) {
+    const key = binKey(level.side, level.leverage, level.price);
     const bin = bins.get(key);
     if (!bin || bin.cohorts[0]?.birthIndex !== expiredIndex) continue;
     bin.cohorts.shift();
     if (!bin.cohorts.length) bins.delete(key);
   }
-  birthKeysByIndex.delete(expiredIndex);
+  birthPrices.delete(expiredIndex);
 }
 
 function addCandleCohorts(
   bins: Map<string, ActiveBin>,
-  birthKeysByIndex: Map<number, string[]>,
+  birthPrices: Map<number, number>,
   candle: SpotCandle,
   frameIndex: number,
   priceStepUsd: number
 ): void {
-  const keys: string[] = [];
-  for (const level of cohortLevelsForOhlc4(ohlc4(candle), priceStepUsd)) {
+  const birthPrice = ohlc4(candle);
+  for (const level of cohortLevelsForOhlc4(birthPrice, priceStepUsd)) {
     const key = binKey(level.side, level.leverage, level.price);
     const bin = bins.get(key) || {
       side: level.side,
@@ -492,12 +497,12 @@ function addCandleCohorts(
     };
     bin.cohorts.push({ birthIndex: frameIndex, rawPrice: level.rawPrice });
     bins.set(key, bin);
-    keys.push(key);
   }
-  birthKeysByIndex.set(frameIndex, keys);
+  birthPrices.set(frameIndex, birthPrice);
 }
 
 type ReplayOptions = {
+  compactHistory?: boolean;
   observedAt?: string;
   cohortWindowHours?: number;
   frameLimit?: number;
@@ -513,7 +518,7 @@ function replayFrameLimit(options: ReplayOptions) {
 
 type ReplicaReplayState = {
   bins: Map<string, ActiveBin>;
-  birthKeysByIndex: Map<number, string[]>;
+  birthPrices: Map<number, number>;
   previousZoneCounts: Map<string, CompactReplicaZone>;
   nextIndex: number;
   lastCandle?: SpotCandle;
@@ -544,17 +549,21 @@ function replicaSnapshot(
   const referencePrice = ohlc4(candle);
   const gap = detectReplicaGap(allZones, referencePrice);
   const zones = selectDisplayZones(allZones, referencePrice, gap);
-  const currentZoneCounts = new Map<string, CompactReplicaZone>(allZones.map((zone) => [
-    binKey(zone.side, zone.leverage, zone.price),
-    [zone.side, zone.leverage, zone.price, zone.relativeCount]
-  ]));
+  const currentZoneCounts = new Map<string, CompactReplicaZone>();
+  for (const [key, bin] of state.bins) {
+    const previous = state.previousZoneCounts.get(key);
+    currentZoneCounts.set(key, previous?.[3] === bin.cohorts.length
+      ? previous : [bin.side, bin.leverage, bin.price, bin.cohorts.length]);
+  }
   const zoneDeltas: CompactReplicaZone[] = [];
   if (!first) {
-    for (const key of new Set([...state.previousZoneCounts.keys(), ...currentZoneCounts.keys()])) {
-      const previous = state.previousZoneCounts.get(key);
+    // Preserve union order (old keys, then additions) without copying both maps into a Set.
+    for (const [key, previous] of state.previousZoneCounts) {
       const current = currentZoneCounts.get(key);
-      if ((previous?.[3] || 0) === (current?.[3] || 0)) continue;
-      zoneDeltas.push(current || [previous![0], previous![1], previous![2], 0]);
+      if (current !== previous) zoneDeltas.push(current || [previous[0], previous[1], previous[2], 0]);
+    }
+    for (const [key, current] of currentZoneCounts) {
+      if (!state.previousZoneCounts.has(key)) zoneDeltas.push(current);
     }
   }
   state.previousZoneCounts = currentZoneCounts;
@@ -585,8 +594,8 @@ function replicaStep(options: ReplayOptions) {
 function advanceReplicaState(state: ReplicaReplayState, candle: SpotCandle, options: ReplayOptions): void {
   const step = replicaStep(options);
   sweepBins(state.bins, candle, step);
-  expireBirths(state.bins, state.birthKeysByIndex, state.nextIndex - options.cohortWindowHours!);
-  addCandleCohorts(state.bins, state.birthKeysByIndex, candle, state.nextIndex, step);
+  expireBirths(state.bins, state.birthPrices, state.nextIndex - options.cohortWindowHours!, step);
+  addCandleCohorts(state.bins, state.birthPrices, candle, state.nextIndex, step);
   state.nextIndex += 1;
   state.lastCandle = candle;
 }
@@ -594,7 +603,7 @@ function advanceReplicaState(state: ReplicaReplayState, candle: SpotCandle, opti
 // Offline projection: use the same cohort state, without constructing chart zones.
 export function projectReplicaIntrusionsForResearch(candles: SpotCandle[], priceStepUsd: number, warmupHours: number) {
   const options = { priceStepUsd, cohortWindowHours: COHORT_WINDOW_HOURS };
-  const state: ReplicaReplayState = { bins: new Map(), birthKeysByIndex: new Map(), previousZoneCounts: new Map(), nextIndex: 0 };
+  const state: ReplicaReplayState = { bins: new Map(), birthPrices: new Map(), previousZoneCounts: new Map(), nextIndex: 0 };
   const rows: { timestampMs: number; left: number; right: number; imbalance: number }[] = [];
   let left = -Infinity, right = Infinity;
   for (let i = 0; i < candles.length; i++) {
@@ -641,7 +650,7 @@ function* replayReplicaSnapshots(
   const frameLimit = replayFrameLimit(options);
   const snapshotStart = Math.max(0, ordered.length - frameLimit);
   const state: ReplicaReplayState = {
-    bins: new Map(), birthKeysByIndex: new Map(), previousZoneCounts: new Map(), nextIndex: 0
+    bins: new Map(), birthPrices: new Map(), previousZoneCounts: new Map(), nextIndex: 0
   };
   const snapshots: ReplicaSnapshot[] = [];
   const replayOptions = { ...options, observedAt, cohortWindowHours };
@@ -651,7 +660,13 @@ function* replayReplicaSnapshots(
     // Existing cohorts can be liquidated by this candle. Cohorts born on this
     // candle are added afterwards, so they can only be swept by a later hour.
     advanceReplicaState(state, candle, replayOptions);
-    if (frameIndex >= snapshotStart) snapshots.push(replicaSnapshot(candle, state, replayOptions, !snapshots.length));
+    if (frameIndex >= snapshotStart) {
+      const snapshot = replicaSnapshot(candle, state, replayOptions, !snapshots.length);
+      // Collectors only publish expanded zones for the last frame. Do not retain
+      // the other 499/719 zone lists for the duration of a cold replay.
+      if (options.compactHistory) compactFrame(snapshot, frameIndex === ordered.length - 1);
+      snapshots.push(snapshot);
+    }
     if (frameIndex % 128 === 127) yield;
   }
   return { snapshots, state };
@@ -698,11 +713,11 @@ export class IncrementalReplicaReplay {
         candle.closeTimeMs !== candle.timestampMs + HOUR_MS - 1 || candle.closeTimeMs >= now) return undefined;
     // Only the expiring birth bucket can be read by a single step; cohort rows are immutable.
     const expired = this.state.nextIndex - this.options.cohortWindowHours!;
-    const keys = this.state.birthKeysByIndex.get(expired);
+    const price = this.state.birthPrices.get(expired);
     const fork: ReplicaReplayState = {
       ...this.state,
       bins: new Map([...this.state.bins].map(([key, bin]) => [key, { ...bin, cohorts: bin.cohorts.slice() }])),
-      birthKeysByIndex: new Map(keys ? [[expired, keys]] : [])
+      birthPrices: new Map(price === undefined ? [] : [[expired, price]])
     };
     const zoneSeed = [...fork.previousZoneCounts.values()];
     advanceReplicaState(fork, candle, this.options);
@@ -1123,6 +1138,7 @@ export class OpenLiquidityV2ReplicaCollector {
         ? `binance-futures-${this.config.symbol.toLowerCase()}`
         : 'binance-spot';
       const replayOptions = {
+        compactHistory: true,
         frameLimit: this.frameLimit,
         priceStepUsd: this.config.priceStepUsd,
         modelVersion: this.config.modelVersion,

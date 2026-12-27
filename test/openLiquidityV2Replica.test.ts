@@ -177,6 +177,21 @@ describe('Public Perp V2 Binance Spot replica', () => {
     expect(yielded).toBe(true);
   });
 
+  test.each([.0001, .2, 100])('compact bootstrap preserves all gaps, counts and expiry at step %s', async priceStepUsd => {
+    const candles = observations(75, 1200 * priceStepUsd);
+    const options = { priceStepUsd, frameLimit: 25, cohortWindowHours: 19, observedAt: '2025-01-01T00:00:00Z' };
+    const compact = await IncrementalReplicaReplay.create(candles.slice(0, -1), { ...options, compactHistory: true });
+    const full = buildReplicaSnapshots(candles.slice(0, -1), options);
+    expect(compact.snapshots).toEqual(full.map((frame, i) => ({
+      ...frame, displayZoneCount: frame.zones.length, zones: i === full.length - 1 ? frame.zones : []
+    })));
+    const last = candles[74];
+    const preview = compact.previewNext(last, last.closeTimeMs + 2)!;
+    expect(preview.next).toEqual(compact.append(last, preview.next.observedAt));
+    const expected = buildReplicaSnapshots(candles, options);
+    expect(payloadFor(compact.snapshots)).toEqual(payloadFor(expected));
+  });
+
   test('a warmed close bypasses another market bootstrap and processes only missing hours', async () => {
     // Exercise queue selection without a one-millisecond wall-clock race.
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
