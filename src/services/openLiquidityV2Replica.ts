@@ -1057,11 +1057,12 @@ export class OpenLiquidityV2ReplicaCollector {
   async refreshForLatestClosedHour(nowMs = Date.now()): Promise<boolean> {
     this.loadHistory();
     const latestClosedHour = Math.floor(nowMs / HOUR_MS) * HOUR_MS - HOUR_MS;
-    const latestSnapshotHour = Date.parse(this.snapshots[this.snapshots.length - 1]?.effectiveAt || '');
-    if (Number.isFinite(latestSnapshotHour) && latestSnapshotHour >= latestClosedHour) return false;
+    // A persisted frame can populate the chart but cannot restore the live cohort state.
+    const ready = () => this.liveReplay?.lastCandle?.timestampMs === latestClosedHour &&
+      Date.parse(this.snapshots[this.snapshots.length - 1]?.effectiveAt || '') === latestClosedHour;
+    if (ready()) return false;
     await this.refresh();
-    const refreshedHour = Date.parse(this.snapshots[this.snapshots.length - 1]?.effectiveAt || '');
-    if (!Number.isFinite(refreshedHour) || refreshedHour < latestClosedHour) {
+    if (!ready()) {
       throw new Error(`Binance ${this.config.symbol} has not published the latest closed 1H candle for Public V2.`);
     }
     return true;

@@ -321,10 +321,44 @@ describe('Public Perp V2 Binance Spot replica', () => {
     }
   });
 
+  test('DOGE restart with a current disk snapshot requires fresh Spot replay, coalesces retries and then stays warm', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doge-restart-'));
+    const setup = PURPLE_LINE_SETUPS['DOGE-USD'];
+    const candles = observations(8, .25);
+    const now = candles[7].closeTimeMs + 5000;
+    const collector = new OpenLiquidityV2ReplicaCollector({
+      ...setup, market: 'DOGE-USD', historyDirectoryName: 'test-doge', minimumSourceHours: 1
+    } as any) as any;
+    collector.historyDirectory = () => dir;
+    collector.schedulePersistence = jest.fn();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetch = jest.spyOn(binanceHttp, 'binanceGet').mockRejectedValueOnce(new Error('Spot unavailable'))
+      .mockResolvedValue({ data: candles.map(c => [
+        c.timestampMs, c.open, c.high, c.low, c.close, 0, c.closeTimeMs
+      ]) } as any);
+    try {
+      fs.writeFileSync(collector.historyFile(), JSON.stringify(buildReplicaSnapshots(candles, setup)));
+      expect(collector.getStatus()).toMatchObject({ observations: 8, liveReplayReady: false, sources: [{ rows: 0 }] });
+      await expect(collector.refreshForLatestClosedHour()).rejects.toThrow('Spot unavailable');
+      expect(collector.getStatus().liveReplayReady).toBe(false);
+      await Promise.all([collector.refreshForLatestClosedHour(), collector.refreshForLatestClosedHour()]);
+      expect(collector.getStatus()).toMatchObject({ liveReplayReady: true, sources: [{ rows: 8 }] });
+      expect(collector.schedulePersistence).toHaveBeenCalledTimes(1);
+      await expect(collector.refreshForLatestClosedHour()).resolves.toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      fetch.mockRestore();
+      clock.mockRestore();
+      collector.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('refreshes the replica only when a newly closed hour is missing', async () => {
     const collector = new OpenLiquidityV2ReplicaCollector() as any;
     collector.loaded = true;
     collector.snapshots = [{ effectiveAt: '2026-08-20T11:00:00.000Z' }];
+    collector.liveReplay = { lastCandle: { timestampMs: Date.parse(collector.snapshots[0].effectiveAt) } };
     collector.refresh = jest.fn().mockResolvedValue(undefined);
 
     await expect(collector.refreshForLatestClosedHour(Date.parse('2026-08-20T12:30:00.000Z')))
@@ -333,9 +367,21 @@ describe('Public Perp V2 Binance Spot replica', () => {
 
     collector.refresh.mockImplementation(async () => {
       collector.snapshots = [{ effectiveAt: '2026-08-20T12:00:00.000Z' }];
+      collector.liveReplay.lastCandle.timestampMs = Date.parse(collector.snapshots[0].effectiveAt);
     });
     await expect(collector.refreshForLatestClosedHour(Date.parse('2026-08-20T13:00:10.000Z')))
       .resolves.toBe(true);
+    expect(collector.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([[11, 12], [12, 11], [13, 13]])('rejects mismatched or future replay/snapshot hours %i/%i', async (live, disk) => {
+    const collector = new OpenLiquidityV2ReplicaCollector() as any;
+    collector.loaded = true;
+    collector.snapshots = [{ effectiveAt: new Date(Date.UTC(2026, 7, 20, disk)).toISOString() }];
+    collector.liveReplay = { lastCandle: { timestampMs: Date.UTC(2026, 7, 20, live) } };
+    collector.refresh = jest.fn().mockResolvedValue(undefined);
+    await expect(collector.refreshForLatestClosedHour(Date.UTC(2026, 7, 20, 13)))
+      .rejects.toThrow('has not published the latest closed 1H candle');
     expect(collector.refresh).toHaveBeenCalledTimes(1);
   });
 
